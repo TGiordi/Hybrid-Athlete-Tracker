@@ -1,0 +1,111 @@
+name: APK de Android
+
+on:
+  push:
+    branches: [main]
+    paths: ['v3/**', 'vendor/**', 'android-app/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+  schedule:
+    # Una vez por semana, para que la clave de firma guardada en caché no venza.
+    - cron: '17 9 * * 1'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apk
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      # La clave de firma tiene que ser siempre la misma: si cambia, Android no deja instalar el APK nuevo encima.
+      # Si existe el secreto HAT_KEYSTORE_B64 se usa ese; si no, se genera una vez y queda en la caché de Actions.
+      - name: Recuperar la clave de firma
+        id: keycache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/hat-signing
+          key: hat-signing-v1
+
+      - name: Preparar la clave de firma
+        env:
+          KEYSTORE_B64: ${{ secrets.HAT_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD_SECRET: ${{ secrets.HAT_KEYSTORE_PASSWORD }}
+        run: |
+          mkdir -p ~/hat-signing
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASSWORD_SECRET" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > ~/hat-signing/hat.keystore
+            printf '%s' "$KEYSTORE_PASSWORD_SECRET" > ~/hat-signing/pass
+          elif [ ! -f ~/hat-signing/hat.keystore ]; then
+            openssl rand -hex 24 > ~/hat-signing/pass
+            keytool -genkeypair -v -keystore ~/hat-signing/hat.keystore -alias hat -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$(cat ~/hat-signing/pass)" -keypass "$(cat ~/hat-signing/pass)" -dname "CN=HAT, O=Hybrid Athlete Tracker, C=AR"
+            echo "nueva=1" >> "$GITHUB_OUTPUT"
+          fi
+          echo "::add-mask::$(cat ~/hat-signing/pass)"
+
+      - name: Guardar la clave de firma
+        if: steps.keycache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/hat-signing
+          key: hat-signing-v1
+
+      - name: Terminar acá si es la revisión semanal
+        if: github.event_name == 'schedule'
+        run: echo "Clave de firma al día."
+
+      - uses: actions/setup-node@v4
+        if: github.event_name != 'schedule'
+        with:
+          node-version: 24
+
+      - uses: actions/setup-java@v4
+        if: github.event_name != 'schedule'
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: android-actions/setup-android@v3
+        if: github.event_name != 'schedule'
+
+      - name: Armar el proyecto de Android
+        if: github.event_name != 'schedule'
+        working-directory: android-app
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          npm install --no-audit --no-fund
+          node build-www.mjs
+          npx cap add android
+          npx capacitor-assets generate --android
+          npx cap sync android
+          KEYSTORE_FILE="$HOME/hat-signing/hat.keystore" KEYSTORE_PASSWORD="$(cat ~/hat-signing/pass)" node patch-android.mjs
+
+      - name: Compilar el APK
+        if: github.event_name != 'schedule'
+        working-directory: android-app/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon --stacktrace
+          mkdir -p ../../dist
+          cp app/build/outputs/apk/release/app-release.apk ../../dist/HAT.apk
+          ls -la ../../dist
+
+      - name: Publicar en Releases
+        if: github.event_name != 'schedule'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-${{ github.run_number }}
+          name: HAT para Android (versión 3.0.${{ github.run_number }})
+          make_latest: true
+          files: dist/HAT.apk
+          body: |
+            Para instalar: abrí este enlace desde el celular, descargá **HAT.apk** y tocalo. Si Android pregunta, permití instalar apps de esta fuente.
+            Las versiones nuevas se instalan encima de la anterior sin perder nada.
+            Hecho a partir del commit ${{ github.sha }}.

@@ -20,8 +20,10 @@ import { getOpenActivity } from './activity.js';
 import { fmtDuration } from './data.js';
 import { toast } from './ui.js';
 import './install.js';
+import { initNative } from './native.js';
 
 applyTheme();
+initNative();
 
 const ROUTES = {
   hoy: renderHoy,
@@ -127,7 +129,8 @@ supabase.auth.onAuthStateChange((event, session) => {
 });
 
 // Service worker: scope /v3/
-if ('serviceWorker' in navigator) {
+// En la app de Android los archivos ya vienen adentro: no hace falta (y traería versiones viejas).
+if ('serviceWorker' in navigator && !window.Capacitor?.isNativePlatform?.()) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js').catch((err) => console.warn('Service worker no registrado:', err));
   });

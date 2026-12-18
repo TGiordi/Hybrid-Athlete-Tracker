@@ -6,6 +6,7 @@
 // y un temporizador terminado o reiniciado nunca reaparece con un tiempo viejo.
 
 import { kvGet, kvSet } from './store.js';
+import { isNative, scheduleAlarm, cancelAlarm, prepareAlarms, keepAwake } from './native.js';
 
 export const GET_READY_MS = 3000;      // 3 segundos para ponerte en posición
 const DONE_VISIBLE_MS = 60 * 1000;     // un "terminado" se muestra hasta 1 minuto después
@@ -97,8 +98,10 @@ export function setDuration(s, durationMs) {
 
 // Controlador con guardado, refresco en pantalla, pantalla encendida y vibración.
 export class Timer {
-  constructor(id, { mode = 'countdown', durationMs = 60000, readyMs = GET_READY_MS, onTick = () => {}, onDone = () => {}, onPhase = () => {} } = {}) {
+  constructor(id, { mode = 'countdown', durationMs = 60000, readyMs = GET_READY_MS, onTick = () => {}, onDone = () => {}, onPhase = () => {}, notify = null } = {}) {
     this.key = `timer_${id}`;
+    this.notify = notify; // { id, title, body }: aviso del celular al terminar (solo en la app de Android)
+    this.alarmAt = null;
     this.readyMs = readyMs;
     this.state = initialState(mode, durationMs);
     this.onTick = onTick;
@@ -116,6 +119,7 @@ export class Timer {
     this.lastPhase = this.state.phase;
     document.addEventListener('visibilitychange', this.onVisible);
     this.loop();
+    this.syncAlarm();
     return this;
   }
 
@@ -123,6 +127,16 @@ export class Timer {
     this.state = next;
     await kvSet(this.key, next);
     this.loop();
+    this.syncAlarm();
+  }
+
+  // Con la app de Android, el fin de la cuenta queda programado en el sistema y suena con el celular bloqueado.
+  syncAlarm() {
+    if (!this.notify || this.state.mode !== 'countdown' || !isNative()) return;
+    const at = ['ready', 'running'].includes(this.state.phase) ? this.state.endsAt : null;
+    if (at === this.alarmAt) return;
+    this.alarmAt = at;
+    if (at) { prepareAlarms(); scheduleAlarm(this.notify.id, at, this.notify.title, this.notify.body); } else cancelAlarm(this.notify.id);
   }
 
   start(durationMs) { return this.apply(start(this.state, Date.now(), durationMs, this.readyMs)); }
@@ -149,6 +163,8 @@ export class Timer {
       if (!['ready', 'running'].includes(normalized.phase)) { clearInterval(this.interval); this.interval = null; this.syncWakeLock(); }
     }
     const v = view(this.state, now);
+    // Si la app está a la vista al terminar, avisa ella sola: se cancela el aviso del sistema para que no suene dos veces.
+    if (this.alarmAt > 0 && v.phase === 'running' && v.remainingMs < 1500 && document.visibilityState === 'visible') { cancelAlarm(this.notify.id); this.alarmAt = -1; }
     if (v.phase !== this.lastPhase) {
       const previous = this.lastPhase;
       this.lastPhase = v.phase;
@@ -164,6 +180,7 @@ export class Timer {
   // Mantiene la pantalla encendida mientras corre, para que el aviso no se pierda.
   async syncWakeLock() {
     const want = ['ready', 'running'].includes(this.state.phase) && document.visibilityState === 'visible';
+    if (isNative()) { if (want !== this.nativeAwake) { this.nativeAwake = want; keepAwake(want); } return; }
     try {
       if (want && !this.wakeLock && 'wakeLock' in navigator) {
         this.wakeLock = await navigator.wakeLock.request('screen');

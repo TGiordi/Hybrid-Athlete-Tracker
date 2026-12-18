@@ -1,0 +1,68 @@
+// Ajusta el proyecto android/ que genera Capacitor:
+// permisos, ícono de los avisos, número de versión y firma fija (para que cada APK nuevo se instale encima del anterior).
+import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const app = join(here, 'android', 'app');
+const build = Number(process.env.BUILD_NUMBER || 1);
+
+// 1. Permisos
+const manifestPath = join(app, 'src', 'main', 'AndroidManifest.xml');
+let manifest = readFileSync(manifestPath, 'utf8');
+const perms = [
+  '<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />',
+  '<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />',
+  '<uses-feature android:name="android.hardware.location.gps" android:required="false" />',
+  '<uses-permission android:name="android.permission.VIBRATE" />',
+  '<uses-permission android:name="android.permission.WAKE_LOCK" />',
+  '<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />',
+  '<uses-permission android:name="android.permission.USE_EXACT_ALARM" />',
+  '<uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />',
+];
+const missing = perms.filter((p) => !manifest.includes(p.match(/name="([^"]+)"/)[1] + '"'));
+manifest = manifest.replace(/(\s*)<application/, (m, ws) => `${ws}${missing.join(ws)}${ws}<application`);
+writeFileSync(manifestPath, manifest);
+
+// 2. Ícono chico de los avisos (la pesa de HAT, en blanco como pide Android)
+const drawable = join(app, 'src', 'main', 'res', 'drawable');
+mkdirSync(drawable, { recursive: true });
+const rect = (x, y, w, h, r) => `M${x + r},${y} h${w - 2 * r} a${r},${r} 0 0 1 ${r},${r} v${h - 2 * r} a${r},${r} 0 0 1 -${r},${r} h-${w - 2 * r} a${r},${r} 0 0 1 -${r},-${r} v-${h - 2 * r} a${r},${r} 0 0 1 ${r},-${r} z`;
+const parts = [[15, 47.5, 8, 5, 1.5], [77, 47.5, 8, 5, 1.5], [22, 22, 12, 56, 4], [66, 22, 12, 56, 4], [34, 37, 5, 26, 1.5], [61, 37, 5, 26, 1.5], [39, 47, 22, 6, 1]];
+writeFileSync(join(drawable, 'ic_stat_hat.xml'), `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="100" android:viewportHeight="100">
+  <path android:fillColor="#FFFFFFFF" android:pathData="${parts.map((p) => rect(...p)).join(' ')}" />
+</vector>
+`);
+
+// 3. Versión y firma
+const groovy = join(app, 'build.gradle');
+const kts = join(app, 'build.gradle.kts');
+const isKts = !existsSync(groovy) && existsSync(kts);
+const gradlePath = isKts ? kts : groovy;
+let gradle = readFileSync(gradlePath, 'utf8');
+const versionName = `3.0.${build}`;
+if (isKts) {
+  gradle = gradle.replace(/versionCode\s*=\s*\d+/, `versionCode = ${build}`).replace(/versionName\s*=\s*"[^"]*"/, `versionName = "${versionName}"`);
+} else {
+  gradle = gradle.replace(/versionCode\s+\d+/, `versionCode ${build}`).replace(/versionName\s+"[^"]*"/, `versionName "${versionName}"`);
+}
+
+const keystore = process.env.KEYSTORE_FILE;
+const pass = process.env.KEYSTORE_PASSWORD;
+if (keystore && pass) {
+  const esc = (s) => s.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  const config = isKts
+    ? `signingConfigs {\n        create("hat") {\n            storeFile = file("${esc(keystore)}")\n            storePassword = "${esc(pass)}"\n            keyAlias = "hat"\n            keyPassword = "${esc(pass)}"\n        }\n    }\n    buildTypes {`
+    : `signingConfigs {\n        hat {\n            storeFile file("${esc(keystore)}")\n            storePassword "${esc(pass)}"\n            keyAlias "hat"\n            keyPassword "${esc(pass)}"\n        }\n    }\n    buildTypes {`;
+  if (!/buildTypes\s*\{/.test(gradle)) throw new Error('No encontré buildTypes en build.gradle');
+  gradle = gradle.replace(/buildTypes\s*\{/, config);
+  gradle = gradle.replace(/minifyEnabled true/, 'minifyEnabled false');
+  gradle = gradle.replace(/release\s*\{/, isKts ? 'getByName("release") {\n            signingConfig = signingConfigs.getByName("hat")' : 'release {\n            signingConfig signingConfigs.hat');
+  console.log('Firma fija configurada');
+} else {
+  console.log('Sin clave de firma: el APK sale con la firma de depuración');
+}
+writeFileSync(gradlePath, gradle);
+console.log(`Versión ${versionName} (${build})`);

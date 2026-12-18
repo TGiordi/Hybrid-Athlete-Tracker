@@ -1,0 +1,23 @@
+{
+  "name": "hat-android",
+  "private": true,
+  "version": "3.0.0",
+  "description": "App de Android de HAT (Hybrid Athlete Tracker), armada con Capacitor a partir de la carpeta v3.",
+  "scripts": {
+    "www": "node build-www.mjs",
+    "patch": "node patch-android.mjs"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/filesystem": "^9.0.0",
+    "@capacitor/local-notifications": "^9.0.1",
+    "@capacitor/share": "^9.0.2",
+    "@capacitor-community/keep-awake": "^9.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^4.0.0",
+    "@capacitor/cli": "^9.2.0"
+  }
+}

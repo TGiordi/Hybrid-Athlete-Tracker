@@ -85,7 +85,7 @@ export async function renderHerramientas(root, { user }) {
       <h2 class="h2">App</h2>
       <ul class="list card">
         ${canInstall() && !native ? row({ title: 'Instalar en el celular', hint: 'Abrila como una app, sin navegador', action: 'install' }) : ''}
-        ${native ? '' : row({ title: 'Descargar la app para Android', hint: 'Archivo .apk con avisos de descanso', href: 'https://github.com/TGiordi/Hybrid-Athlete-Tracker/releases/latest' })}
+        ${native ? '' : row({ title: 'Descargar la app para Android', hint: 'Archivo .apk con avisos de descanso', href: 'https://github.com/TGiordi/Hybrid-Athlete-Tracker/releases/latest/download/HAT.apk' })}
         ${row({ title: 'Escribir al soporte', hint: 'Contanos un problema o una idea', action: 'support' })}
         ${native ? '' : row({ title: 'Ir a la versión anterior', hint: 'La de siempre, por si la necesitás', href: LEGACY_URL })}
         ${row({ title: 'Cerrar sesión', hint: 'Salir de esta cuenta en este celular', action: 'logout' })}

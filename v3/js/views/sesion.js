@@ -24,6 +24,7 @@ export async function initSessionTimers() {
   if (rest) return;
   rest = new Timer('descanso', {
     mode: 'countdown', durationMs: 90000, readyMs: 0,
+    notify: { id: 101, title: 'Terminó el descanso', body: 'Seguí con la próxima serie.' },
     onTick: (v) => {
       if (v.phase === 'running' && v.durationMs >= 30000 && v.remainingMs <= 10000 && !cue.rest10) { cue.rest10 = true; playSound('last10'); }
       if (v.phase !== 'running') cue.rest10 = false;
@@ -33,6 +34,7 @@ export async function initSessionTimers() {
   });
   work = new Timer('serie', {
     mode: 'countdown', durationMs: 45000,
+    notify: { id: 102, title: 'Terminó la serie', body: 'Ya podés soltar. Anotá el tiempo en HAT.' },
     onTick: (v) => {
       if (v.phase === 'ready') {
         const n = Math.ceil(v.readyLeftMs / 1000);
