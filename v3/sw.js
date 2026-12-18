@@ -40,7 +40,6 @@ const SHELL = [
   './js/views/historial.js',
   './js/views/hoy.js',
   './js/views/progreso.js',
-  './js/views/pronto.js',
   './js/views/recorrido.js',
   './js/views/rutina.js',
   './js/views/sesion.js',
