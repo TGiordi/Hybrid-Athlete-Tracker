@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       # La clave de firma tiene que ser siempre la misma: si cambia, Android no deja instalar el APK nuevo encima.
       # Si existe el secreto HAT_KEYSTORE_B64 se usa ese; si no, se genera una vez y queda en la caché de Actions.
@@ -60,19 +60,23 @@ jobs:
         if: github.event_name == 'schedule'
         run: echo "Clave de firma al día."
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         if: github.event_name != 'schedule'
         with:
           node-version: 24
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         if: github.event_name != 'schedule'
         with:
           distribution: temurin
           java-version: 21
 
-      - uses: android-actions/setup-android@v3
+      # Los equipos de GitHub ya traen el SDK de Android: solo se aceptan las licencias.
+      - name: Preparar el SDK de Android
         if: github.event_name != 'schedule'
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
       - name: Armar el proyecto de Android
         if: github.event_name != 'schedule'
