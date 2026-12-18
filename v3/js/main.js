@@ -4,6 +4,9 @@ import { applyTheme } from './theme.js';
 import { initLanding, startTypewriter, openAuth } from './landing.js';
 import { renderHerramientas } from './views/herramientas.js';
 import { renderPronto } from './views/pronto.js';
+import { renderCronometro, leaveCronometro, initCronometro } from './views/cronometro.js';
+import { mountSyncChip, checkRecovery } from './views/status.js';
+import { initSync, flush } from './sync.js';
 import './install.js';
 
 applyTheme();
@@ -14,7 +17,7 @@ const ROUTES = {
   progreso: renderPronto,
   coach: renderPronto,
   herramientas: renderHerramientas,
-  cronometro: renderPronto
+  cronometro: renderCronometro
 };
 // Pestaña de la barra que queda marcada en cada ruta.
 const TAB_OF = { cronometro: 'herramientas' };
@@ -29,6 +32,7 @@ function currentRoute() {
 async function render() {
   if (!currentUser) return;
   const route = currentRoute();
+  if (route !== 'cronometro') leaveCronometro();
   const tab = TAB_OF[route] || route;
   document.querySelectorAll('.tabbar a').forEach((a) => {
     if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page');
@@ -50,12 +54,23 @@ function showLanding() {
   startTypewriter();
 }
 
+let started = false;
+
 function showApp(user) {
   currentUser = user;
   document.getElementById('landing').hidden = true;
   document.getElementById('app').hidden = false;
   if (!location.hash) history.replaceState(null, '', '#/hoy');
+  if (!started) {
+    started = true;
+    initSync();
+    mountSyncChip();
+    initCronometro();
+  } else {
+    flush();
+  }
   render();
+  checkRecovery(user);
 }
 
 window.addEventListener('hashchange', render);

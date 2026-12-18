@@ -206,3 +206,47 @@ button { cursor: pointer; }
   .pulse { opacity: 0.8; }
   .cta, .toast { transition: none; }
 }
+
+/* ---------- Utilidades ---------- */
+.grow { flex: 1; }
+.center { text-align: center; }
+.danger-text { color: var(--danger); }
+.icon-btn { width: var(--tap); height: var(--tap); flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; color: var(--ink); margin-left: -10px; }
+
+/* ---------- Indicador de guardado ---------- */
+.sync-chip {
+  position: fixed; z-index: 30; top: calc(10px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+  max-width: calc(100% - 32px); padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line);
+  background: var(--card); color: var(--ink); font: inherit; font-size: 13px; font-weight: 600;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.sync-chip.is-offline { border-color: var(--warm); color: var(--warm); }
+.sync-chip.is-error { border-color: var(--danger); color: var(--danger); }
+.sync-chip.is-ok { border-color: var(--green); color: var(--green); }
+.error-list li { display: flex; flex-direction: column; gap: 2px; padding: 10px 0; }
+
+/* ---------- Cronómetro ---------- */
+.clock { margin-top: 22px; display: flex; flex-direction: column; align-items: center; }
+.clock-ring { position: relative; width: min(250px, 70vw); aspect-ratio: 1; }
+.clock-ring svg { width: 100%; height: 100%; }
+.ring-bg { fill: none; stroke: var(--line); stroke-width: 12; }
+.ring-fg { fill: none; stroke: var(--green); stroke-width: 12; stroke-linecap: round; transition: stroke-dasharray 0.25s linear, opacity 0.2s; }
+.ring-fg.done { stroke: var(--primary); }
+.clock-face { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.clock-time { font-weight: 800; font-size: 64px; line-height: 1; font-variant-numeric: tabular-nums; }
+.clock-prep { font-weight: 800; font-size: 110px; line-height: 1; color: var(--primary-text); }
+.clock-prep.pop { animation: prepPop 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes prepPop { from { opacity: 0; transform: scale(1.35); } 35% { opacity: 1; transform: scale(1); } to { opacity: 1; transform: scale(1); } }
+.clock-sub { margin-top: 8px; font-size: 15px; }
+.clock-actions { margin-top: 16px; width: 100%; display: grid; grid-template-columns: 2fr 1fr; gap: 10px; }
+.clock-actions .btn { min-height: 56px; font-size: 17px; }
+.clock-reset { border-color: var(--line); }
+.presets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 6px; }
+.preset { min-height: var(--tap); border-radius: 10px; border: 1px solid var(--line); background: transparent; color: var(--ink); font: inherit; font-size: 14px; font-weight: 500; }
+.preset[aria-pressed='true'] { background: var(--primary); border-color: var(--primary); color: var(--on-primary); font-weight: 700; }
+.custom-field { margin-top: 10px; }
+.clock-help { margin-top: 14px; }
+@media (prefers-reduced-motion: reduce) {
+  .clock-prep.pop { animation: none; }
+  .ring-fg { transition: none; }
+}
