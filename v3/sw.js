@@ -1,0 +1,57 @@
+/* HAT v3 · Service worker
+   Archivos propios: primero red y, sin conexión, la copia guardada.
+   Supabase y otros servicios no pasan por la caché. */
+const VERSION = 'hat3-v1';
+const SHELL = [
+  './',
+  './index.html',
+  './manifest.json',
+  './css/tokens.css',
+  './css/app.css',
+  './fonts/montserrat-latin.woff2',
+  './fonts/montserrat-latin-italic.woff2',
+  './icons/favicon.svg',
+  './icons/icon-192.png',
+  './icons/icon-512.png',
+  './js/main.js',
+  './js/config.js',
+  './js/theme.js',
+  './js/ui.js',
+  './js/landing.js',
+  './js/install.js',
+  './js/views/herramientas.js',
+  './js/views/pronto.js',
+  '../vendor/supabase-js-2.120.1.umd.js'
+];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(caches.open(VERSION).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()));
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('hat3-') && k !== VERSION).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener('fetch', (event) => {
+  const { request } = event;
+  if (request.method !== 'GET') return;
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+  event.respondWith((async () => {
+    const cache = await caches.open(VERSION);
+    try {
+      const response = await fetch(request);
+      if (response.ok) cache.put(request, response.clone());
+      return response;
+    } catch (error) {
+      const cached = await cache.match(request, { ignoreSearch: true });
+      if (cached) return cached;
+      if (request.mode === 'navigate') return cache.match('./index.html');
+      throw error;
+    }
+  })());
+});

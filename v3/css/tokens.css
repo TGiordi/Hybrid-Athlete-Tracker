@@ -1,0 +1,84 @@
+/* =========================================================================
+   HAT v3 · Tokens de diseño
+   Dos temas: claro (papel crema, tinta azul marino) y oscuro (carbón azulado,
+   texto crema). El tema se elige con data-theme en <html> (lo maneja theme.js).
+   ========================================================================= */
+
+@font-face {
+  font-family: 'Montserrat';
+  src: url('../fonts/montserrat-latin.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Montserrat';
+  src: url('../fonts/montserrat-latin-italic.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: italic;
+  font-display: swap;
+}
+
+:root,
+:root[data-theme='claro'] {
+  color-scheme: light;
+  --bg: #F3EEE3;
+  --card: #FBF8F1;
+  --ink: #1A2333;
+  --muted: #5F5A50;
+  --line: #DCD2BF;
+  --soft: #E7DFCD;
+  --primary: #1F3A5F;          /* botones principales y elementos activos */
+  --primary-text: #1F3A5F;     /* texto de enlaces y estados activos */
+  --on-primary: #F8F4EA;
+  --warm: #7A5638;             /* entrada en calor */
+  --green: #2F5D46;            /* terminado, récords, todo guardado */
+  --violet: #54457F;           /* todo lo que hace la IA */
+  --on-violet: #F6F2FB;
+  --violet-soft: #ECE6EE;
+  --violet-line: #D2C8DE;
+  --danger: #9A3B2E;
+  --bar-muted: #B9AE98;
+  --backdrop: rgba(10, 12, 16, 0.45);
+  --cta-shadow: rgba(31, 58, 95, 0.28);
+  --glow: rgba(31, 58, 95, 0.22);
+  --glow-fade: rgba(243, 238, 227, 0);
+  --shine-base: #1F3A5F;
+  --shine-light: #9CBBE2;
+}
+
+:root[data-theme='oscuro'] {
+  color-scheme: dark;
+  --bg: #11151B;
+  --card: #19202A;
+  --ink: #ECE5D4;
+  --muted: #A49E91;
+  --line: #2C3440;
+  --soft: #222B37;
+  --primary: #86A9D6;
+  --primary-text: #9CBBE2;
+  --on-primary: #10151C;
+  --warm: #E08C52;
+  --green: #82B79C;
+  --violet: #B7AAE3;
+  --on-violet: #14121F;
+  --violet-soft: #1E1C2C;
+  --violet-line: #3A3552;
+  --danger: #E58A7A;
+  --bar-muted: #46505F;
+  --backdrop: rgba(0, 0, 0, 0.55);
+  --cta-shadow: rgba(134, 169, 214, 0.25);
+  --glow: rgba(134, 169, 214, 0.28);
+  --glow-fade: rgba(17, 21, 27, 0);
+  --shine-base: #86A9D6;
+  --shine-light: #F3EEE3;
+}
+
+:root {
+  --font: 'Montserrat', system-ui, sans-serif;
+  --radius-s: 10px;
+  --radius-m: 14px;
+  --radius-l: 20px;
+  --tap: 44px;               /* alto mínimo de todo lo que se toca */
+  --nav-h: 64px;
+}

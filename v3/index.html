@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="claro">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <!-- Seguridad: solo scripts propios, solo conexión con Supabase. Sin scripts en línea. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https:; connect-src 'self' https://kqmkseiwgdzwzmtqdcxk.supabase.co wss://kqmkseiwgdzwzmtqdcxk.supabase.co; frame-src https://www.youtube-nocookie.com https://www.youtube.com; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <title>HAT | Hybrid Athlete Tracker</title>
+  <meta name="description" content="Tu entrenamiento de gimnasio, cronómetro, recorridos en bici y running, y un coach con IA.">
+  <meta name="theme-color" content="#F3EEE3">
+  <link rel="icon" type="image/svg+xml" href="icons/favicon.svg">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="manifest" href="manifest.json">
+  <link rel="preload" href="fonts/montserrat-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+
+  <!-- ===================== Pantalla de inicio ===================== -->
+  <div id="landing" class="landing" hidden>
+    <header class="landing-header">
+      <a class="brand" href="#"><svg width="34" height="34" viewBox="0 0 100 100" aria-hidden="true"><rect class="mark-bg" width="100" height="100" rx="22"></rect><g class="mark-fg"><rect x="15" y="47.5" width="8" height="5" rx="1.5"></rect><rect x="77" y="47.5" width="8" height="5" rx="1.5"></rect><rect x="22" y="22" width="12" height="56" rx="4"></rect><rect x="66" y="22" width="12" height="56" rx="4"></rect><rect x="34" y="37" width="5" height="26" rx="1.5"></rect><rect x="61" y="37" width="5" height="26" rx="1.5"></rect><rect x="39" y="47" width="22" height="6" rx="1"></rect></g></svg><span class="brand-name">HAT</span></a>
+      <div class="actions">
+        <a class="btn btn-pill" href="../index.html#guia" style="min-height: 40px; font-size: 13px">Guía</a>
+        <button class="btn btn-pill btn-outline" type="button" data-open-auth style="min-height: 40px; font-size: 14px">Ingresar</button>
+      </div>
+    </header>
+    <main class="landing-main">
+      <div class="pulse" aria-hidden="true"></div>
+      <div class="hero">
+        <h1 class="hero-title">Entrená<br><span class="shine">híbrido</span></h1>
+        <span class="version">Versión 3.0</span>
+        <p class="typed" id="typed-wrap"><span class="cursor" id="typed" aria-hidden="true"></span><span class="sr-only" id="typed-full"></span></p>
+        <button class="btn btn-primary cta" type="button" data-open-auth>Empezá tu progreso</button>
+      </div>
+    </main>
+    <footer class="landing-footer">
+      <span style="font-weight: 800; font-size: 14px">HAT <span class="muted" style="font-weight: 500">2026</span></span>
+      <nav aria-label="Información"><a href="#terminos">Términos</a><a href="#privacidad">Privacidad</a><a href="#soporte">Soporte</a></nav>
+    </footer>
+  </div>
+
+  <!-- ===================== Ingreso / registro ===================== -->
+  <div id="auth" class="backdrop" hidden>
+    <form class="sheet" id="auth-form" role="dialog" aria-modal="true" aria-labelledby="auth-title" novalidate>
+      <span class="grabber" aria-hidden="true"></span>
+      <div style="display: flex; justify-content: center; margin-top: 4px"><svg width="96" height="96" viewBox="0 0 100 100" role="img" aria-label="Sello de HAT: Hybrid Athlete Tracker"><defs><path id="cwauth" d="M 50 14.5 A 35.5 35.5 0 1 1 50 85.5 A 35.5 35.5 0 1 1 50 14.5"></path><path id="ccwauth" d="M 50 9.5 A 40.5 40.5 0 1 0 50 90.5 A 40.5 40.5 0 1 0 50 9.5"></path></defs><circle cx="50" cy="50" r="49" class="seal-bg"></circle><circle cx="50" cy="50" r="45" fill="none" class="seal-line" stroke-width="0.8"></circle><circle cx="50" cy="50" r="31" fill="none" class="seal-line" stroke-width="0.8"></circle><text font-family="Montserrat, sans-serif" font-weight="700" font-size="7.2" class="seal-fg"><textPath href="#cwauth" startOffset="83.333%" text-anchor="middle" textLength="45.85" lengthAdjust="spacing">HYBRID</textPath></text><text font-family="Montserrat, sans-serif" font-weight="700" font-size="7.2" class="seal-fg"><textPath href="#cwauth" startOffset="16.667%" text-anchor="middle" textLength="45.85" lengthAdjust="spacing">ATHLETE</textPath></text><text font-family="Montserrat, sans-serif" font-weight="700" font-size="7.2" class="seal-fg"><textPath href="#ccwauth" startOffset="50%" text-anchor="middle" textLength="52.31" lengthAdjust="spacing">TRACKER</textPath></text><circle cx="50.00" cy="12.00" r="1.3" class="seal-fg"></circle><circle cx="82.91" cy="69.00" r="1.3" class="seal-fg"></circle><circle cx="17.09" cy="69.00" r="1.3" class="seal-fg"></circle><g transform="translate(50 50) scale(0.42) translate(-50 -50)" class="seal-fg"><rect x="15" y="47.5" width="8" height="5" rx="1.5"></rect><rect x="77" y="47.5" width="8" height="5" rx="1.5"></rect><rect x="22" y="22" width="12" height="56" rx="4"></rect><rect x="66" y="22" width="12" height="56" rx="4"></rect><rect x="34" y="37" width="5" height="26" rx="1.5"></rect><rect x="61" y="37" width="5" height="26" rx="1.5"></rect><rect x="39" y="47" width="22" height="6" rx="1"></rect></g></svg></div>
+      <h2 id="auth-title">Bienvenido, atleta</h2>
+      <div id="auth-msg" class="notice" role="alert" hidden></div>
+      <label class="field" id="auth-email-field">Email
+        <input class="input" type="email" id="auth-email" autocomplete="email" inputmode="email" placeholder="tu@email.com" required>
+      </label>
+      <label class="field" id="auth-pass-field">Contraseña
+        <span class="input-wrap">
+          <input class="input" type="password" id="auth-pass" autocomplete="current-password" minlength="8" placeholder="Al menos 8 caracteres" required>
+          <button class="eye" type="button" id="auth-eye" aria-label="Mostrar contraseña" aria-pressed="false"><svg class="ico" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>
+        </span>
+      </label>
+      <button class="btn btn-primary btn-block" type="submit" id="auth-submit">Ingresar</button>
+      <div class="links">
+        <button class="btn btn-ghost" type="button" id="auth-forgot" style="color: var(--muted)">¿Olvidaste tu contraseña?</button>
+        <button class="btn btn-ghost" type="button" id="auth-switch">Crear cuenta</button>
+      </div>
+      <button class="btn btn-ghost" type="button" id="auth-close" style="align-self: center; color: var(--muted)">Cerrar</button>
+    </form>
+  </div>
+
+  <!-- ===================== App ===================== -->
+  <div id="app" class="app" hidden>
+    <main id="view" class="view" tabindex="-1"></main>
+    <nav class="tabbar" aria-label="Secciones">
+      <a href="#/hoy" data-tab="hoy"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"></rect><path d="M4 10h16M9 3v4M15 3v4"></path></svg>Hoy</a>
+      <a href="#/actividad" data-tab="actividad"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="16.5" r="3.5"></circle><circle cx="18.5" cy="16.5" r="3.5"></circle><path d="M5.5 16.5L9.5 9.5L12 16.5H5.5"></path><path d="M9.5 9.5H16.2L12 16.5"></path><path d="M16.2 9.5L18.5 16.5"></path><path d="M16.2 9.5L15.6 7H18"></path><path d="M8 8H11"></path><path d="M9.5 9.5L9.1 8"></path></svg>Actividad</a>
+      <a href="#/progreso" data-tab="progreso"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16M7 15l4-4 3 3 5-6"></path></svg>Progreso</a>
+      <a href="#/coach" data-tab="coach"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"></path></svg>Coach</a>
+      <a href="#/herramientas" data-tab="herramientas"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"></rect><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"></rect><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"></rect><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"></rect></svg>Herramientas</a>
+    </nav>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="../vendor/supabase-js-2.120.1.umd.js"></script>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

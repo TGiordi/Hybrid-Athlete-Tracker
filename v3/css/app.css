@@ -1,0 +1,208 @@
+/* =========================================================================
+   HAT v3 · Estilos de la app
+   ========================================================================= */
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  min-height: 100dvh;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: 16px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+[hidden] { display: none !important; }
+a { color: var(--primary-text); }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid #4A78B0; outline-offset: 2px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ---------- Tipografía ---------- */
+.h1 { margin: 0; font-weight: 800; font-size: 30px; line-height: 1.1; letter-spacing: -0.5px; }
+.h2 { margin: 0; font-weight: 800; font-size: 18px; letter-spacing: -0.3px; }
+.muted { color: var(--muted); }
+.small { font-size: 13px; }
+
+/* ---------- Botones ---------- */
+.btn {
+  min-height: var(--tap);
+  padding: 0 16px;
+  border-radius: var(--radius-m);
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 15px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-decoration: none;
+}
+.btn-primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); font-weight: 700; }
+.btn-outline { border-color: var(--primary); color: var(--primary-text); font-weight: 700; }
+.btn-ghost { border-color: transparent; color: var(--primary-text); padding: 0 4px; }
+.btn-pill { border-radius: 999px; }
+.btn-block { width: 100%; min-height: 54px; font-size: 17px; }
+.btn[disabled] { opacity: 0.6; cursor: default; }
+
+/* ---------- Tarjetas y listas ---------- */
+.card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-m); }
+.list { list-style: none; margin: 0; padding: 0; }
+.list > li + li { border-top: 1px solid var(--line); }
+.row-link {
+  min-height: 54px; padding: 8px 14px;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  text-decoration: none; color: var(--ink); background: none; border: 0; width: 100%; text-align: left;
+}
+.row-link .title { font-size: 15px; font-weight: 600; display: block; }
+.row-link .hint { font-size: 13px; color: var(--muted); display: block; }
+.row-link.danger .title { color: var(--danger); }
+.chev { flex: none; color: var(--muted); }
+
+/* ---------- Control segmentado ---------- */
+.segmented { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 4px; border-radius: var(--radius-m); background: var(--soft); }
+.segmented button { min-height: 42px; border: 0; border-radius: var(--radius-s); background: transparent; color: var(--muted); font-size: 14px; font-weight: 500; }
+.segmented button[aria-checked='true'], .segmented button[aria-selected='true'] { background: var(--card); color: var(--ink); font-weight: 700; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); }
+
+/* ---------- Campos ---------- */
+.field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
+.input {
+  min-height: 50px; padding: 0 14px; border-radius: 12px;
+  border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 16px;
+}
+.input-wrap { position: relative; display: flex; }
+.input-wrap .input { flex: 1; padding-right: 52px; }
+.input-wrap .eye { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: var(--tap); height: var(--tap); border: 0; background: none; color: var(--muted); display: flex; align-items: center; justify-content: center; }
+
+/* ---------- Mensajes ---------- */
+.notice { padding: 10px 12px; border-radius: 12px; font-size: 14px; line-height: 1.4; }
+.notice-error { background: color-mix(in srgb, var(--danger) 12%, transparent); color: var(--danger); }
+.notice-ok { background: color-mix(in srgb, var(--green) 14%, transparent); color: var(--green); }
+.toast {
+  position: fixed; left: 50%; bottom: calc(var(--nav-h) + 18px + env(safe-area-inset-bottom)); transform: translate(-50%, 20px);
+  max-width: calc(100% - 32px); padding: 12px 16px; border-radius: var(--radius-m);
+  background: var(--ink); color: var(--bg); font-size: 14px; font-weight: 600;
+  opacity: 0; pointer-events: none; transition: opacity 0.2s ease, transform 0.2s ease; z-index: 50;
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* ---------- Encabezado del logo ---------- */
+.brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--ink); }
+.brand-name { font-weight: 800; font-size: 20px; letter-spacing: -0.3px; }
+.mark-bg { fill: var(--primary); }
+.mark-fg { fill: var(--on-primary); }
+.seal-bg { fill: var(--primary); }
+.seal-fg { fill: var(--on-primary); }
+.seal-line { stroke: var(--on-primary); }
+
+/* =========================================================================
+   Pantalla de inicio (mismas animaciones que la versión 2, colores nuevos)
+   ========================================================================= */
+.landing { position: relative; min-height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+.landing-header { position: relative; z-index: 2; padding: 16px 20px; display: flex; justify-content: space-between; align-items: center; }
+.landing-header .actions { display: flex; gap: 8px; }
+.landing-main { position: relative; flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 24px; }
+.pulse {
+  position: absolute; top: 46%; left: 50%; width: min(130vw, 820px); aspect-ratio: 1; border-radius: 50%;
+  background: radial-gradient(circle, var(--glow) 0%, var(--glow-fade) 62%);
+  transform: translate(-50%, -50%); pointer-events: none;
+  animation: breathe 3.5s ease-in-out infinite alternate;
+}
+@keyframes breathe { from { transform: translate(-50%, -50%) scale(0.8); opacity: 0.45; } to { transform: translate(-50%, -50%) scale(1.2); opacity: 1; } }
+.hero { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; animation: fadeInUp 1.5s cubic-bezier(0.16, 1, 0.3, 1) both; }
+@keyframes fadeInUp { from { opacity: 0; transform: translateY(30px); } to { opacity: 1; transform: translateY(0); } }
+.hero-title { margin: 0; font-weight: 900; font-style: italic; text-transform: uppercase; font-size: clamp(48px, 14vw, 88px); line-height: 0.98; letter-spacing: -1px; }
+.shine {
+  display: inline-block; padding-right: 6px; color: transparent;
+  background-image: linear-gradient(120deg, var(--shine-base) 0%, var(--shine-base) 40%, var(--shine-light) 50%, var(--shine-base) 60%, var(--shine-base) 100%);
+  background-size: 200% auto; -webkit-background-clip: text; background-clip: text;
+  filter: drop-shadow(0 0 14px var(--glow));
+  animation: shine 3s ease-in-out 1s infinite;
+}
+@keyframes shine { from { background-position: 200% center; } to { background-position: -200% center; } }
+.version { margin-top: 16px; padding: 6px 14px; border-radius: 16px; border: 1px solid var(--line); background: var(--card); font-size: 12px; font-weight: 700; color: var(--primary-text); }
+.typed { margin: 22px 0 0 0; max-width: 340px; min-height: 78px; font-size: 17px; line-height: 1.5; color: var(--muted); }
+.cursor { border-right: 2px solid currentColor; padding-right: 3px; animation: blink 0.75s step-end infinite; }
+@keyframes blink { 50% { border-color: transparent; } }
+.cta { margin-top: 24px; min-height: 58px; padding: 0 30px; border-radius: 16px; font-size: 18px; font-weight: 800; box-shadow: 0 10px 30px var(--cta-shadow); transition: transform 0.2s ease; }
+.cta:hover { transform: scale(1.04); }
+.cta:active { transform: scale(0.97); }
+.landing-footer { position: relative; z-index: 1; padding: 18px 20px 22px 20px; display: flex; flex-direction: column; align-items: center; gap: 8px; border-top: 1px solid var(--line); }
+.landing-footer nav { display: flex; gap: 22px; font-size: 13px; font-weight: 600; }
+.landing-footer a { color: var(--muted); }
+
+/* ---------- Hoja inferior (ingreso, avisos) ---------- */
+.backdrop { position: fixed; inset: 0; z-index: 40; background: var(--backdrop); display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
+.sheet {
+  width: 100%; max-width: 520px; max-height: 92dvh; overflow-y: auto;
+  background: var(--bg); border-radius: 22px 22px 0 0;
+  padding: 12px 22px calc(24px + env(safe-area-inset-bottom)) 22px;
+  display: flex; flex-direction: column; gap: 12px;
+  animation: sheetIn 0.35s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes sheetIn { from { transform: translateY(40px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+.grabber { align-self: center; width: 40px; height: 4px; border-radius: 2px; background: var(--line); }
+.sheet h2 { margin: 0; text-align: center; font-weight: 800; font-size: 24px; letter-spacing: -0.5px; }
+.sheet .links { display: flex; justify-content: space-between; }
+
+/* =========================================================================
+   Estructura de la app
+   ========================================================================= */
+.app { min-height: 100dvh; display: flex; flex-direction: column; }
+.view { flex: 1; width: 100%; max-width: 640px; margin: 0 auto; padding: 22px 20px calc(var(--nav-h) + 28px + env(safe-area-inset-bottom)) 20px; }
+.view-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.section { margin-top: 22px; }
+.section > .h2 { margin-bottom: 8px; }
+
+/* Barra inferior: mismo espacio entre pestañas y contra los bordes */
+.tabbar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
+  display: flex; justify-content: space-evenly; align-items: stretch;
+  height: calc(var(--nav-h) + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom);
+  background: var(--card); border-top: 1px solid var(--line);
+}
+.tabbar a {
+  flex: 0 0 auto; min-width: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  text-decoration: none; color: var(--muted); font-size: 11px; font-weight: 500; letter-spacing: -0.2px;
+}
+.tabbar a[aria-current='page'] { color: var(--primary-text); font-weight: 700; }
+.tabbar svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Íconos de línea genéricos */
+.ico { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+/* Tarjeta de créditos de IA */
+.ai-credits { display: flex; align-items: center; gap: 14px; padding: 14px; border-radius: var(--radius-m); background: var(--violet-soft); border: 1px solid var(--violet-line); }
+.ai-credits .bubble { width: 72px; height: 72px; flex: none; border-radius: 50%; background: var(--violet); color: var(--on-violet); display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.ai-credits .bubble strong { font-size: 26px; font-weight: 800; line-height: 1; }
+.ai-credits .bubble span { font-size: 11px; font-weight: 600; }
+.ai-credits h2 { margin: 0; font-size: 16px; font-weight: 700; color: var(--violet); }
+
+/* Tarjetas de acceso rápido */
+.quick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.quick a { padding: 14px; border-radius: var(--radius-m); display: flex; flex-direction: column; gap: 6px; text-decoration: none; }
+.quick a .ico { width: 28px; height: 28px; }
+.quick .q-primary { background: var(--primary); color: var(--on-primary); }
+.quick .q-card { background: var(--card); border: 1px solid var(--line); color: var(--ink); }
+.quick strong { font-size: 16px; }
+.quick span { font-size: 13px; opacity: 0.85; }
+
+/* Bloque "en construcción" */
+.soon { margin-top: 18px; padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+
+/* Créditos y agradecimientos */
+.credits { padding: 14px; display: flex; flex-direction: column; gap: 10px; font-size: 13px; line-height: 1.5; }
+.credits p { margin: 0; }
+.credits .thanks { padding-top: 10px; border-top: 1px solid var(--line); }
+
+/* ---------- Movimiento reducido ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .pulse, .hero, .shine, .cursor, .sheet { animation: none; }
+  .pulse { opacity: 0.8; }
+  .cta, .toast { transition: none; }
+}
