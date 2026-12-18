@@ -75,7 +75,21 @@ function playVictory() {
 }
 
 // --- UTILIDADES ---
-function escapeHTML(str) { return !str ? '' : String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+// Trae todas las filas de una consulta paginando de a 1000 (límite por defecto de Supabase).
+// buildQuery debe devolver una consulta nueva cada vez, con un orden estable.
+async function fetchAllRows(buildQuery, pageSize = 1000) {
+    const rows = [];
+    for (let from = 0; ; from += pageSize) {
+        const { data, error } = await buildQuery().range(from, from + pageSize - 1);
+        if (error) throw error;
+        rows.push(...(data || []));
+        if (!data || data.length < pageSize) break;
+    }
+    return rows;
+}
+function escapeHTML(str) { return (str === null || str === undefined) ? '' : String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+// Texto para meter dentro de un string JS en un atributo onclick="fn('...')": primero se escapa para JS y después para HTML.
+function jsAttr(str) { return escapeHTML(String(str ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r?\n/g, ' ')); }
 function formatMarkdown(text) { if (!text) return ''; let formatted = text.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>'); formatted = formatted.replace(/\*(.*?)\*/g, '<em>$1</em>'); formatted = formatted.replace(/\n/g, '<br>'); return formatted; }
 
 function showToast(message) {
@@ -431,7 +445,7 @@ function togglePasswordVisibility(inputId, iconId) { const pwdInput = document.g
 function showMessage(text, isError = true) { 
     const msgBox = document.getElementById('auth-message'); 
     if(!msgBox) return;
-    msgBox.innerHTML = text; 
+    msgBox.textContent = text; 
     msgBox.className = "mb-4 p-3 rounded-xl text-sm font-bold text-center border transition-all block";
     if(isError) { msgBox.classList.add('bg-[#171717]', 'text-red-500', 'border-red-500/30'); } 
     else { msgBox.classList.add('bg-[#171717]', 'text-green-500', 'border-green-500/30'); } 
@@ -532,7 +546,8 @@ async function openGlobalStats() {
     };
 
     try {
-        const { data, error } = await supabaseClient.from('workout_sessions').select('id, session_date, duration_seconds').eq('user_id', currentUserId).order('session_date', { ascending: true });
+        let data, error = null;
+        try { data = await fetchAllRows(() => supabaseClient.from('workout_sessions').select('id, session_date, duration_seconds').eq('user_id', currentUserId).order('session_date', { ascending: true }).order('id', { ascending: true })); } catch (err) { error = err; }
         if(error) throw error;
         
         let htmlList = '';
@@ -584,7 +599,7 @@ async function openGlobalStats() {
             type: 'bar', data: { labels: dates, datasets: [{ label: 'Minutos', data: durations, backgroundColor: 'rgba(20, 184, 166, 0.8)', borderRadius: 4 }] }, 
             options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, grid: { color: '#171717' } }, x: { grid: { display: false } } }, plugins: { legend: { display: false }, tooltip: { callbacks: { label: function(context) { return 'Tiempo total: ' + formatHMS(grouped[context.label].totalSecs); } } } } } 
         });
-    } catch(e) { container.innerHTML = `<div class="text-xs text-red-500">Error: ${e.message}</div>`; }
+    } catch(e) { container.innerHTML = `<div class="text-xs text-red-500">Error: ${escapeHTML(e.message)}</div>`; }
 }
 
 function promptDeleteSessionDate(date) {
@@ -673,7 +688,7 @@ async function openRoutinesModal() {
         let html = '';
         data.forEach(r => { html += `<div class="flex items-center justify-between bg-[#171717] p-3 rounded-xl border border-[#262626]"><span class="text-sm font-bold text-white">${escapeHTML(r.routine_name)}</span><div class="flex gap-2"><button onclick="promptLoadRoutine('${r.id}')" class="text-xs bg-custom-primary text-white px-3 py-1.5 rounded-lg font-bold hover:opacity-80">Cargar</button><button onclick="promptDeleteSavedRoutine('${r.id}')" class="text-xs border border-red-500/30 text-red-500 hover:bg-red-500 hover:text-white px-2 py-1.5 rounded-lg transition-colors"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg></button></div></div>`; });
         list.innerHTML = html;
-    } catch(e) { list.innerHTML = `<div class="text-xs text-red-500">Error: ${e.message}</div>`; }
+    } catch(e) { list.innerHTML = `<div class="text-xs text-red-500">Error: ${escapeHTML(e.message)}</div>`; }
 }
 function promptSaveRoutine() { closeAllModals(); document.getElementById('routine-save-name').value = ''; openModal('modal-save-routine'); }
 async function saveRoutine() {
@@ -834,7 +849,7 @@ async function changeDay(day, event) {
         container.innerHTML = '';
         exercises.forEach(ex => {
             const safeExName = escapeHTML(ex.exercise_name); 
-            const exNameForJS = ex.exercise_name.replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/"/g, "&quot;");
+            const exNameForJS = jsAttr(ex.exercise_name);
             const safeId = escapeHTML(ex.id); const exType = ex.exercise_type || 'carga';
             
             let state = getExTimerState(safeId); let currentExSecs = getExCurrentSeconds(safeId);
@@ -908,7 +923,7 @@ async function changeDay(day, event) {
         
         exercises.forEach(ex => resumeExTimerIfActive(ex.id));
 
-    } catch(e) { container.innerHTML = `<div class="col-span-1 md:col-span-2 lg:col-span-3 xl:col-span-4 text-center text-red-500 py-10 font-bold">Error al cargar rutinas: ${e.message}</div>`; }
+    } catch(e) { container.innerHTML = `<div class="col-span-1 md:col-span-2 lg:col-span-3 xl:col-span-4 text-center text-red-500 py-10 font-bold">Error al cargar rutinas: ${escapeHTML(e.message)}</div>`; }
 }
 
 function toggleExMenu(id) { 
@@ -1056,12 +1071,13 @@ async function saveToCloud(exId, totalSets, exName, exType, btnEvent) {
 }
 
 async function loadEvolucion(exId, exName, exType, forceReload = false) {
-    const safeExId = escapeHTML(exId); const exNameForJS = exName.replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/"/g, "&quot;");
+    const safeExId = escapeHTML(exId); const exNameForJS = jsAttr(exName);
     const container = document.getElementById(`evo-container-${safeExId}`); const btn = document.getElementById(`btn-evo-${safeExId}`); 
     if (!container.classList.contains('hidden') && !forceReload) { container.classList.add('hidden'); btn.innerText = "VER PROGRESO"; btn.classList.replace('border-custom-primary', 'border-custom-border'); btn.classList.replace('text-white', 'text-custom-textMuted'); return; } 
     btn.innerText = "CARGANDO...";
     try { 
-        const { data, error } = await supabaseClient.from('workout_logs').select('*').eq('user_id', currentUserId).eq('exercise_name', exName).order('log_date', { ascending: true }); 
+        let data, error = null;
+        try { data = await fetchAllRows(() => supabaseClient.from('workout_logs').select('*').eq('user_id', currentUserId).eq('exercise_name', exName).order('log_date', { ascending: true }).order('id', { ascending: true })); } catch (err) { error = err; } 
         if (error) throw error; 
         if (data.length === 0) { container.innerHTML = `<div class="text-center p-4 bg-[#171717] rounded-xl border border-custom-border"><p class="text-sm text-custom-textMuted font-medium">Aún no hay datos.</p></div>`; container.classList.remove('hidden'); btn.innerText = "OCULTAR PROGRESO"; return; } 
         
@@ -1135,7 +1151,7 @@ async function loadEvolucion(exId, exName, exType, forceReload = false) {
 }
 
 function promptDeleteLog(exName, rawDate, exId, exType) {
-    const safeExName = escapeHTML(exName); const safeExId = escapeHTML(exId); const exNameForJS = exName.replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/"/g, "&quot;");
+    const safeExName = escapeHTML(exName); const safeExId = escapeHTML(exId); const exNameForJS = jsAttr(exName);
     openModal('modal-confirm-delete'); const btn = document.getElementById('btn-confirm-delete'); const msgBox = document.getElementById('delete-error-msg'); 
     btn.onclick = async () => { 
         btn.innerText = "Borrando..."; btn.disabled = true; msgBox.classList.add('hidden'); 
@@ -1145,7 +1161,7 @@ function promptDeleteLog(exName, rawDate, exId, exType) {
 }
 
 function promptEditLog(exId, exName, dateStr, exType) {
-    const safeExId = escapeHTML(exId); const exNameForJS = exName.replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/"/g, "&quot;"); const dayData = window.currentHistory[exId][dateStr]; 
+    const safeExId = escapeHTML(exId); const exNameForJS = jsAttr(exName); const dayData = window.currentHistory[exId][dateStr]; 
     document.getElementById('edit-log-title').innerText = `Corregir ${dateStr}`; 
     let html = ''; let durM = Math.floor(dayData.duration / 60).toString().padStart(2, '0'); let durS = (dayData.duration % 60).toString().padStart(2, '0');
 
@@ -1313,9 +1329,10 @@ window.exportUserDataPDF = async function() {
     document.body.appendChild(hiddenDiv);
 
     try {
-        const { data: routines } = await supabaseClient.from('user_routines').select('*').eq('user_id', currentUserId);
-        const { data: logs } = await supabaseClient.from('workout_logs').select('*').eq('user_id', currentUserId).order('log_date', { ascending: true });
-        const { data: sessions } = await supabaseClient.from('workout_sessions').select('*').eq('user_id', currentUserId).order('session_date', { ascending: true });
+        // Supabase devuelve como máximo 1000 filas por consulta: se pagina para traer todo el historial.
+        const routines = await fetchAllRows(() => supabaseClient.from('user_routines').select('*').eq('user_id', currentUserId).order('id', { ascending: true }));
+        const logs = await fetchAllRows(() => supabaseClient.from('workout_logs').select('*').eq('user_id', currentUserId).order('log_date', { ascending: true }).order('id', { ascending: true }));
+        const sessions = await fetchAllRows(() => supabaseClient.from('workout_sessions').select('*').eq('user_id', currentUserId).order('session_date', { ascending: true }).order('id', { ascending: true }));
 
        
       if (routines.length === 0 && logs.length === 0 && sessions.length === 0) {
@@ -1398,7 +1415,7 @@ window.exportUserDataPDF = async function() {
             <div class="pdf-header">
                 <div class="hat-logo"><span>H</span>AT</div>
                 <div class="report-title">Reporte de Alto Rendimiento</div>
-                <div style="color: ${textMuted}; font-size: 12px; margin-top: 8px;">Atleta: ${userEmail} | Generado: ${new Date().toLocaleDateString('es-AR')}</div>
+                <div style="color: ${textMuted}; font-size: 12px; margin-top: 8px;">Atleta: ${escapeHTML(userEmail)} | Generado: ${new Date().toLocaleDateString('es-AR')}</div>
             </div>
             <h2 class="section-title"><span>01</span> Resumen Global de Entrenamiento</h2>
         `;
@@ -1574,8 +1591,8 @@ window.exportUserDataPDF = async function() {
                 const chartGroupedData = {};
 
                 exLogs.data.forEach(log => {
-                    const [year, month, day] = log.log_date.split('-');
-                    const dateStr = new Date(year, month - 1, day).toLocaleDateString('es-AR', { day: 'numeric', month: 'short' });
+                    // Se agrupa por fecha ISO (AAAA-MM-DD): incluye el año y ordena bien como texto.
+                    const dateStr = log.log_date;
                     if (!chartGroupedData[dateStr]) chartGroupedData[dateStr] = { maxStat: 0, sumReps: 0, countSets: 0, totalDuration: 0, sets: [] };
                     
                     if (type === 'tiempo') {
@@ -1586,12 +1603,16 @@ window.exportUserDataPDF = async function() {
                         chartGroupedData[dateStr].sumReps += log.reps;
                     }
                     chartGroupedData[dateStr].countSets++;
-                    if (log.exercise_duration) chartGroupedData[dateStr].totalDuration += log.exercise_duration;
+                    // exercise_duration se guarda repetido en cada serie: se toma una vez por día, no se suma.
+                    if (log.exercise_duration) chartGroupedData[dateStr].totalDuration = Math.max(chartGroupedData[dateStr].totalDuration, log.exercise_duration);
                     
                     chartGroupedData[dateStr].sets.push(log);
                 });
 
-                const dates = Object.keys(chartGroupedData).sort((a, b) => new Date(a) - new Date(b));
+                const dates = Object.keys(chartGroupedData).sort();
+                const spansYears = dates.length > 0 && dates[0].slice(0, 4) !== dates[dates.length - 1].slice(0, 4);
+                const formatLogDate = (iso) => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('es-AR', spansYears ? { day: 'numeric', month: 'short', year: '2-digit' } : { day: 'numeric', month: 'short' }); };
+                const dateLabels = dates.map(formatLogDate);
                 const maxData = dates.map(d => chartGroupedData[d].maxStat);
                 const avgData = dates.map(d => chartGroupedData[d].countSets > 0 ? (chartGroupedData[d].sumReps / chartGroupedData[d].countSets).toFixed(1) : 0);
                 const totalDurData = dates.map(d => Math.round(chartGroupedData[d].totalDuration / 60));
@@ -1608,7 +1629,7 @@ window.exportUserDataPDF = async function() {
                     
                     const tempChart = new Chart(ctx, {
                         type: 'line',
-                        data: { labels: dates, datasets: [{ data: data, borderColor: colorObj.border, backgroundColor: backgroundColor, borderWidth: 6, tension: 0.3, pointRadius: 6, fill: true }] },
+                        data: { labels: dateLabels, datasets: [{ data: data, borderColor: colorObj.border, backgroundColor: backgroundColor, borderWidth: 6, tension: 0.3, pointRadius: 6, fill: true }] },
                         options: {
                             responsive: false, animation: false,
                             plugins: { legend: { display: false }, tooltip: { enabled: false } },
@@ -1679,7 +1700,7 @@ window.exportUserDataPDF = async function() {
 
                         let totalDur = dayData.sets[0].exercise_duration || 0;
                         let durText = totalDur > 0 ? `${Math.floor(totalDur/60)}m ${totalDur%60}s` : '-';
-                        pagesHtml += `<tr><td style="font-weight:700;">${date}</td><td style="color:${textMuted};">${durText}</td><td>${badges}</td></tr>`;
+                        pagesHtml += `<tr><td style="font-weight:700;">${formatLogDate(date)}</td><td style="color:${textMuted};">${durText}</td><td>${badges}</td></tr>`;
                     });
 
                     pagesHtml += `</tbody></table>`;
