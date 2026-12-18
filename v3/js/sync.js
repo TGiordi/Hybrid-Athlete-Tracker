@@ -4,6 +4,7 @@
 // Cada operación es una de estas:
 //   { kind: 'upsert', table, rows, onConflict }
 //   { kind: 'delete', table, eq: { columna: valor }, notIn: { column, values } }
+//   { kind: 'update', table, values: { columna: valor }, eq: { columna: valor } }
 // Las operaciones se mandan en orden. Repetir una no duplica datos.
 
 import { supabase } from './config.js';
@@ -14,6 +15,7 @@ const RETRY_STEPS = [2, 5, 15, 30, 60]; // segundos entre reintentos sin conexi�
 
 let client = supabase;
 let running = null;
+let again = false;   // llegó algo nuevo mientras se subía
 let retryTimer = null;
 let retryIndex = 0;
 const listeners = new Set();
@@ -78,6 +80,11 @@ async function execute(op) {
     if (op.notIn && op.notIn.values.length) q = q.not(op.notIn.column, 'in', `(${op.notIn.values.join(',')})`);
     return q;
   }
+  if (op.kind === 'update') {
+    let q = client.from(op.table).update(op.values);
+    for (const [col, val] of Object.entries(op.eq || {})) q = q.eq(col, val);
+    return q;
+  }
   return { error: { message: `Operación desconocida: ${op.kind}` }, status: 400 };
 }
 
@@ -85,12 +92,13 @@ function scheduleRetry() {
   clearTimeout(retryTimer);
   const wait = RETRY_STEPS[Math.min(retryIndex, RETRY_STEPS.length - 1)] * 1000;
   retryIndex += 1;
-  retryTimer = setTimeout(flush, wait);
+  retryTimer = setTimeout(() => { retryTimer = null; flush(); }, wait);
 }
 
 // Sube todo lo pendiente. Si ya hay una subida en curso, devuelve esa.
 export function flush() {
-  if (running) return running;
+  if (running) { again = true; return running; }
+  again = false;
   running = (async () => {
     const { data } = await client.auth.getSession();
     if (!data?.session) return; // sin sesión no se puede subir; se reintenta al ingresar
@@ -110,6 +118,8 @@ export function flush() {
           state.lastSyncedAt = Date.now();
           state.lastError = null;
           retryIndex = 0;
+          clearTimeout(retryTimer);
+          retryTimer = null;
           await refreshCounts();
           continue;
         }
@@ -128,6 +138,7 @@ export function flush() {
       emit();
       running = null;
     }
+    if (again && !retryTimer) flush();
   })();
   return running;
 }

@@ -186,6 +186,8 @@ export async function renderCronometro(root) {
     await t.stopwatch.reset();
     renderControls();
   });
+
+  return leaveCronometro;
 }
 
 // Se llama al entrar a la app para que un temporizador que quedó corriendo siga sonando.

@@ -4,15 +4,23 @@ import { applyTheme } from './theme.js';
 import { initLanding, startTypewriter, openAuth } from './landing.js';
 import { renderHerramientas } from './views/herramientas.js';
 import { renderPronto } from './views/pronto.js';
-import { renderCronometro, leaveCronometro, initCronometro } from './views/cronometro.js';
+import { renderCronometro, initCronometro } from './views/cronometro.js';
+import { renderHoy } from './views/hoy.js';
+import { renderSesion, initSessionTimers } from './views/sesion.js';
+import { renderFin } from './views/fin.js';
 import { mountSyncChip, checkRecovery } from './views/status.js';
 import { initSync, flush } from './sync.js';
+import { autoCloseIfNeeded } from './session.js';
+import { fmtDuration } from './data.js';
+import { toast } from './ui.js';
 import './install.js';
 
 applyTheme();
 
 const ROUTES = {
-  hoy: renderPronto,
+  hoy: renderHoy,
+  sesion: renderSesion,
+  fin: renderFin,
   actividad: renderPronto,
   progreso: renderPronto,
   coach: renderPronto,
@@ -20,9 +28,11 @@ const ROUTES = {
   cronometro: renderCronometro
 };
 // Pestaña de la barra que queda marcada en cada ruta.
-const TAB_OF = { cronometro: 'herramientas' };
+const TAB_OF = { cronometro: 'herramientas', sesion: 'hoy', fin: 'hoy' };
 
 let currentUser = null;
+let cleanup = null;   // lo que deja la pantalla anterior (intervalos, etc.)
+let renderSeq = 0;
 
 function currentRoute() {
   const name = (location.hash.match(/^#\/([\w-]+)/) || [])[1];
@@ -32,7 +42,9 @@ function currentRoute() {
 async function render() {
   if (!currentUser) return;
   const route = currentRoute();
-  if (route !== 'cronometro') leaveCronometro();
+  const seq = ++renderSeq;
+  if (typeof cleanup === 'function') cleanup();
+  cleanup = null;
   const tab = TAB_OF[route] || route;
   document.querySelectorAll('.tabbar a').forEach((a) => {
     if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page');
@@ -41,7 +53,9 @@ async function render() {
   const root = document.getElementById('view');
   window.scrollTo(0, 0);
   try {
-    await ROUTES[route](root, { route, user: currentUser });
+    const result = await ROUTES[route](root, { route, user: currentUser });
+    if (seq !== renderSeq) { if (typeof result === 'function') result(); return; } // ya se navegó a otra pantalla
+    cleanup = result;
   } catch (error) {
     console.error(error);
     root.innerHTML = '<p class="notice notice-error">No se pudo cargar esta pantalla. Revisá la conexión y volvé a intentar.</p>';
@@ -66,11 +80,20 @@ function showApp(user) {
     initSync();
     mountSyncChip();
     initCronometro();
+    initSessionTimers();
+    setInterval(autoClose, 60 * 1000);
   } else {
     flush();
   }
-  render();
-  checkRecovery(user);
+  autoClose().then(() => { render(); checkRecovery(user); });
+}
+
+// Una sesión de gimnasio abierta 12 horas seguidas se cierra sola.
+async function autoClose() {
+  const row = await autoCloseIfNeeded();
+  if (!row) return;
+  toast(`Tu sesión llevaba 12 horas abierta y se cerró sola: ${fmtDuration(row.duration_seconds * 1000)}.`);
+  if (['sesion', 'fin'].includes(currentRoute())) location.hash = '#/hoy';
 }
 
 window.addEventListener('hashchange', render);

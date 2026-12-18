@@ -1,0 +1,364 @@
+// Sesión en curso: series con kg y reps (o tiempo), descanso a la vista y orden libre de ejercicios.
+import { esc, toast } from '../ui.js';
+import { Timer, formatClock } from '../timer.js';
+import { playSound, unlockAudio } from '../sound.js';
+import { getActiveSession, saveExercise, setCurrent, setRestOverride } from '../session.js';
+import { loadHistory, saveRestPreference, fmtKg, fmtRest, setsSummary } from '../data.js';
+import { openSheet } from './status.js';
+import { openGuide } from './hoy.js';
+
+const REST_CHIPS = [45, 60, 90, 120, 180];
+const HELP = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M9.6 9.3a2.5 2.5 0 1 1 3.4 2.3c-.7.3-1 .8-1 1.5v.4M12 16.8v.2"></path></svg>';
+const BACK = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg>';
+const CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>';
+
+// ---------- Temporizadores de la sesión (siguen andando aunque cambies de pantalla) ----------
+let rest = null;
+let work = null;
+let restUi = null;
+let workUi = null;
+const cue = { rest10: false, ready: null };
+
+export async function initSessionTimers() {
+  if (rest) return;
+  rest = new Timer('descanso', {
+    mode: 'countdown', durationMs: 90000, readyMs: 0,
+    onTick: (v) => {
+      if (v.phase === 'running' && v.durationMs >= 30000 && v.remainingMs <= 10000 && !cue.rest10) { cue.rest10 = true; playSound('last10'); }
+      if (v.phase !== 'running') cue.rest10 = false;
+      if (restUi) restUi(v);
+    },
+    onDone: () => { playSound('restEnd'); toast('Terminó el descanso. ¡Siguiente serie!'); },
+  });
+  work = new Timer('serie', {
+    mode: 'countdown', durationMs: 45000,
+    onTick: (v) => {
+      if (v.phase === 'ready') {
+        const n = Math.ceil(v.readyLeftMs / 1000);
+        if (n !== cue.ready && n >= 1 && n <= 3) { cue.ready = n; playSound('tick'); }
+      } else cue.ready = null;
+      if (workUi) workUi(v);
+    },
+    onPhase: (phase, prev) => { if (phase === 'running' && prev === 'ready') playSound('go'); },
+    onDone: () => { playSound('restEnd'); if (workUi && workUi.done) workUi.done(); },
+  });
+  await Promise.all([rest.restore(), work.restore()]);
+}
+
+function pendingOf(session) {
+  return session.plan.filter((ex) => (session.exercises[ex.name]?.sets.length || 0) < ex.sets);
+}
+
+export async function renderSesion(root, { user }) {
+  await initSessionTimers();
+  let session = await getActiveSession();
+  if (!session) {
+    root.innerHTML = `<div class="card pad"><h2 class="h2">No hay una sesión en curso</h2>
+      <p class="muted">Empezá una desde Hoy.</p><a class="btn btn-primary" href="#/hoy">Ir a Hoy</a></div>`;
+    return () => {};
+  }
+  const history = await loadHistory(user.id, session.plan.map((p) => p.name));
+
+  // Valores del selector de la serie actual
+  let kg = 0;
+  let reps = 0;
+  let restSec = 90;
+  let keepRest = false;
+
+  const exOf = (name) => session.plan.find((p) => p.name === name);
+  const setsOf = (name) => session.exercises[name]?.sets || [];
+
+  function current() {
+    let ex = exOf(session.current);
+    if (!ex) ex = pendingOf(session)[0] || session.plan[0];
+    return ex;
+  }
+
+  function defaultsFor(ex) {
+    const done = setsOf(ex.name);
+    const prev = history[ex.name]?.sets || [];
+    if (done.length) { kg = done[done.length - 1].weight; reps = done[done.length - 1].reps; }
+    else if (prev.length) { kg = prev[0].weight; reps = prev[0].reps; }
+    else { kg = 0; reps = ex.repsHint || 10; }
+    restSec = session.restOverride?.[ex.name] ?? ex.restSec ?? 90;
+    keepRest = false;
+  }
+
+  let ex = current();
+  if (ex) defaultsFor(ex);
+
+  function draw() {
+    ex = current();
+    if (!ex) {
+      root.innerHTML = `<div class="card pad"><h2 class="h2">La sesión no tiene ejercicios</h2><a class="btn btn-primary" href="#/fin">Terminar la sesión</a></div>`;
+      return;
+    }
+    const idx = session.plan.findIndex((p) => p.name === ex.name);
+    const done = setsOf(ex.name);
+    const setNow = done.length + 1;
+    const complete = done.length >= ex.sets;
+    const prev = history[ex.name];
+    const pending = pendingOf(session).filter((p) => p.name !== ex.name);
+    const finished = session.plan.filter((p) => p.name !== ex.name && setsOf(p.name).length >= p.sets);
+    const timed = ex.type === 'tiempo';
+
+    const setRows = Array.from({ length: Math.max(ex.sets, done.length + (complete ? 0 : 1)) }, (_, i) => {
+      const s = done[i];
+      const now = !s && i === done.length;
+      const value = s ? (timed ? `${s.seconds} s` : `${fmtKg(s.weight)} kg × ${s.reps}`) : (now ? 'Ahora' : 'Pendiente');
+      return s
+        ? `<li><button type="button" class="set-row done" data-edit="${i}" aria-label="Editar serie ${i + 1}: ${esc(value)}"><span>Serie ${i + 1}</span><span class="v">${esc(value)}</span></button></li>`
+        : `<li><div class="set-row${now ? ' now' : ''}"><span>Serie ${i + 1}</span><span class="v">${value}</span></div></li>`;
+    }).join('');
+
+    const input = timed ? `
+      <div class="work">
+        <div class="work-clock" aria-live="polite"><span class="work-prep" hidden></span><span class="work-time">${formatClock(ex.targetSec * 1000)}</span><span class="muted small work-sub">objetivo ${ex.targetSec} s</span></div>
+        <div class="stepper-row">
+          <button type="button" class="btn step" data-target="-5" aria-label="5 segundos menos">−5 s</button>
+          <button type="button" class="btn step" data-target="5" aria-label="5 segundos más">+5 s</button>
+        </div>
+        <button type="button" class="btn btn-primary btn-block" id="work-main">Empezar</button>
+        <button type="button" class="btn btn-outline btn-block" id="work-save" hidden></button>
+      </div>` : `
+      <div class="steppers">
+        <div class="stepper">
+          <label class="big-num"><input class="num-input" id="kg" type="text" inputmode="decimal" value="${fmtKg(kg)}" aria-label="Kilos"><span class="unit">kg</span></label>
+          <div class="stepper-row"><button type="button" class="btn step" data-kg="-2.5" aria-label="Bajar 2,5 kg">−2,5</button><button type="button" class="btn step" data-kg="2.5" aria-label="Subir 2,5 kg">+2,5</button></div>
+        </div>
+        <div class="stepper">
+          <label class="big-num"><input class="num-input" id="reps" type="text" inputmode="numeric" value="${reps}" aria-label="Repeticiones"><span class="unit">reps</span></label>
+          <div class="stepper-row"><button type="button" class="btn step" data-reps="-1" aria-label="Una repetición menos">−1</button><button type="button" class="btn step" data-reps="1" aria-label="Una repetición más">+1</button></div>
+        </div>
+      </div>
+      <button type="button" class="btn btn-primary btn-block" id="save-set">${complete ? 'Guardar serie extra' : 'Guardar serie'}</button>`;
+
+    const queue = pending.map((p) => `
+      <li class="queue-row"><div><span class="ex-name">${esc(p.name)}</span><span class="ex-meta">${p.sets} × ${esc(p.type === 'tiempo' ? `${p.targetSec} s` : p.scheme)}${setsOf(p.name).length ? `, ${setsOf(p.name).length} hechas` : ''}</span></div>
+      <button type="button" class="btn btn-pill" data-now="${esc(p.name)}">Hacer ahora</button></li>`).join('');
+
+    root.innerHTML = `
+      <header class="session-header">
+        <a class="icon-btn" href="#/hoy" aria-label="Volver a Hoy">${BACK}</a>
+        <div class="session-clock"><span class="muted small">Sesión</span><span class="elapsed" id="elapsed"></span></div>
+        <a class="btn btn-pill" href="#/fin">Terminar</a>
+      </header>
+      <section class="section">
+        <p class="muted">Ejercicio ${idx + 1} de ${session.plan.length}, objetivo ${ex.sets} × ${esc(timed ? `${ex.targetSec} s` : ex.scheme)}</p>
+        <h1 class="h1">${esc(ex.name)}</h1>
+        ${ex.imageUrl || ex.youtubeUrl ? `<button type="button" class="link-btn" id="guide">${HELP}Cómo se hace</button>` : ''}
+      </section>
+      <section class="section card pad set-card" aria-label="Serie actual">
+        <p class="set-title">${complete ? `Listo: ${done.length} de ${ex.sets} series` : `Serie ${setNow} de ${ex.sets}`}</p>
+        ${input}
+      </section>
+      <section class="section">
+        <ol class="set-list">${setRows}</ol>
+        ${prev?.sets?.length ? `<p class="muted small">La vez pasada (${esc(prev.date.split('-').reverse().slice(0, 2).join('/'))}): ${esc(setsSummary(ex.type, prev.sets))}</p>` : ''}
+      </section>
+      ${pending.length ? `<section class="section"><h2 class="h2">A continuación</h2><p class="muted small">¿Máquina ocupada? Hacé otro y volvés después.</p><ul class="queue">${queue}</ul></section>` : ''}
+      ${finished.length ? `<section class="section"><h2 class="h2">Hechos</h2><ul class="queue">${finished.map((p) => `<li class="queue-row"><div><span class="ex-name">${esc(p.name)}</span><span class="ex-meta">${esc(setsSummary(p.type, setsOf(p.name)))}</span></div><button type="button" class="btn btn-ghost" data-now="${esc(p.name)}">Ver</button></li>`).join('')}</ul></section>` : ''}
+      ${!pending.length && complete ? '<section class="section"><a class="btn btn-primary btn-block" href="#/fin">Terminar la sesión</a></section>' : ''}
+      <aside class="rest-panel" aria-label="Descanso">
+        <div class="rest-top">
+          <div><span class="muted small">Descanso</span><span class="rest-time" id="rest-time"></span></div>
+          <div class="rest-actions">
+            <button type="button" class="btn step" data-rest="-15" aria-label="Restar 15 segundos">−15</button>
+            <button type="button" class="btn step" data-rest="15" aria-label="Sumar 15 segundos">+15</button>
+            <button type="button" class="btn step" id="rest-skip">Saltar</button>
+          </div>
+        </div>
+        <div class="rest-bar" role="progressbar" aria-label="Descanso restante" aria-valuemin="0"><div id="rest-fill"></div></div>
+        <div class="rest-chips" role="radiogroup" aria-label="Duración del descanso">
+          ${REST_CHIPS.map((s) => `<button type="button" role="radio" class="chip" data-restchip="${s}" aria-checked="${s === restSec}">${fmtRest(s)}</button>`).join('')}
+        </div>
+        ${ex.routineId ? `<button type="button" class="keep" id="keep" aria-pressed="${keepRest}"><span class="box">${CHECK}</span><span>Usar este descanso siempre en ${esc(ex.name)}</span></button>` : ''}
+      </aside>`;
+
+    bind(ex, timed, complete);
+    tickElapsed();
+    rest.tick();
+    if (timed) work.tick();
+  }
+
+  // ---------- Eventos ----------
+  function bind(ex, timed) {
+    const $ = (s) => root.querySelector(s);
+    $('#guide')?.addEventListener('click', () => openGuide(ex));
+
+    if (!timed) {
+      const kgIn = $('#kg');
+      const repsIn = $('#reps');
+      const readKg = () => { const v = parseFloat(String(kgIn.value).replace(',', '.')); kg = Number.isFinite(v) && v >= 0 ? Math.round(v * 100) / 100 : 0; };
+      const readReps = () => { const v = parseInt(repsIn.value, 10); reps = Number.isFinite(v) && v >= 0 ? v : 0; };
+      kgIn.addEventListener('change', () => { readKg(); kgIn.value = fmtKg(kg); });
+      repsIn.addEventListener('change', () => { readReps(); repsIn.value = reps; });
+      [kgIn, repsIn].forEach((i) => i.addEventListener('focus', () => i.select()));
+      root.querySelectorAll('[data-kg]').forEach((b) => b.addEventListener('click', () => { readKg(); kg = Math.max(0, kg + Number(b.dataset.kg)); kgIn.value = fmtKg(kg); }));
+      root.querySelectorAll('[data-reps]').forEach((b) => b.addEventListener('click', () => { readReps(); reps = Math.max(0, reps + Number(b.dataset.reps)); repsIn.value = reps; }));
+      $('#save-set').addEventListener('click', async () => {
+        readKg(); readReps();
+        if (reps <= 0) { toast('Poné cuántas repeticiones hiciste.'); repsIn.focus(); return; }
+        await addSet(ex, { weight: kg, reps });
+      });
+    } else {
+      bindWork(ex);
+    }
+
+    root.querySelectorAll('[data-now]').forEach((b) => b.addEventListener('click', async () => {
+      session = await setCurrent(b.dataset.now);
+      if (work.state.phase !== 'idle') await work.reset();
+      defaultsFor(current());
+      draw();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }));
+    root.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => editSet(ex, Number(b.dataset.edit))));
+
+    // Descanso
+    root.querySelectorAll('[data-rest]').forEach((b) => b.addEventListener('click', () => rest.adjust(Number(b.dataset.rest) * 1000)));
+    $('#rest-skip').addEventListener('click', () => rest.reset());
+    root.querySelectorAll('[data-restchip]').forEach((b) => b.addEventListener('click', async () => {
+      restSec = Number(b.dataset.restchip);
+      session = await setRestOverride(ex.name, restSec);
+      root.querySelectorAll('[data-restchip]').forEach((x) => x.setAttribute('aria-checked', String(Number(x.dataset.restchip) === restSec)));
+      const ph = rest.state.phase;
+      if (ph === 'running' || ph === 'paused') await rest.start(restSec * 1000);
+      else await rest.setDuration(restSec * 1000);
+      if (keepRest) await saveRestPreference(user.id, ex.routineId, restSec);
+    }));
+    $('#keep')?.addEventListener('click', async (e) => {
+      keepRest = !keepRest;
+      e.currentTarget.setAttribute('aria-pressed', String(keepRest));
+      if (keepRest) {
+        await saveRestPreference(user.id, ex.routineId, restSec);
+        ex.restSec = restSec;
+        toast(`${ex.name}: descanso de ${fmtRest(restSec)} guardado en tu rutina.`);
+      }
+    });
+  }
+
+  function bindWork(ex) {
+    const $ = (s) => root.querySelector(s);
+    const prep = $('.work-prep');
+    const time = $('.work-time');
+    const sub = $('.work-sub');
+    const main = $('#work-main');
+    const save = $('#work-save');
+    let target = ex.targetSec;
+    let lastPrep = null;
+
+    const elapsedSecs = (v) => Math.round((v.durationMs - v.remainingMs) / 1000);
+    workUi = (v) => {
+      const ready = v.phase === 'ready';
+      prep.hidden = !ready;
+      time.hidden = ready;
+      if (ready) {
+        const n = Math.max(1, Math.ceil(v.readyLeftMs / 1000));
+        if (n !== lastPrep) { lastPrep = n; prep.textContent = n; prep.classList.remove('pop'); void prep.offsetWidth; prep.classList.add('pop'); }
+      } else lastPrep = null;
+      time.textContent = formatClock(v.phase === 'idle' ? target * 1000 : v.remainingMs);
+      sub.textContent = ready ? 'Ponete en posición' : v.phase === 'paused' ? 'En pausa' : `objetivo ${target} s`;
+      main.textContent = { idle: 'Empezar', ready: 'Cancelar', running: 'Pausar', paused: 'Seguir', done: 'Empezar' }[v.phase];
+      const secs = elapsedSecs(v);
+      save.hidden = v.phase !== 'paused' || secs <= 0;
+      save.textContent = `Guardar serie con ${secs} s`;
+    };
+    workUi.done = async () => {
+      const secs = Math.round(work.state.durationMs / 1000);
+      await work.reset();
+      await addSet(ex, { seconds: secs });
+    };
+    root.querySelectorAll('[data-target]').forEach((b) => b.addEventListener('click', async () => {
+      if (work.state.phase !== 'idle') return;
+      target = Math.max(5, target + Number(b.dataset.target));
+      ex.targetSec = target;
+      await work.setDuration(target * 1000);
+    }));
+    main.addEventListener('click', async () => {
+      unlockAudio();
+      const ph = work.state.phase;
+      if (ph === 'idle' || ph === 'done') { await rest.reset(); await work.start(target * 1000); }
+      else if (ph === 'running' || ph === 'ready') await work.pause();
+      else if (ph === 'paused') await work.resume();
+    });
+    save.addEventListener('click', async () => {
+      const secs = elapsedSecs(work.state.phase === 'paused' ? { durationMs: work.state.durationMs, remainingMs: work.state.remainingMs } : { durationMs: 0, remainingMs: 0 });
+      await work.reset();
+      await addSet(ex, { seconds: secs });
+    });
+    if (work.state.phase === 'idle') work.setDuration(target * 1000);
+  }
+
+  async function addSet(ex, values) {
+    unlockAudio();
+    const sets = [...setsOf(ex.name), { n: setsOf(ex.name).length + 1, ...values }];
+    session = await saveExercise(ex.name, { type: ex.type, sets });
+    playSound('saved');
+    await rest.start(restSec * 1000);
+    if (sets.length >= ex.sets) {
+      const next = pendingOf(session)[0];
+      if (next) {
+        session = await setCurrent(next.name);
+        defaultsFor(next);
+        toast(`${ex.name} listo. Sigue ${next.name}.`);
+      } else {
+        toast('Hiciste todos los ejercicios. Cuando quieras, terminá la sesión.');
+      }
+    }
+    draw();
+  }
+
+  function editSet(ex, i) {
+    const s = setsOf(ex.name)[i];
+    const timed = ex.type === 'tiempo';
+    const sheet = openSheet(`
+      <h2 id="edit-title">Serie ${i + 1} de ${esc(ex.name)}</h2>
+      ${timed
+        ? `<label class="field">Segundos<input class="input" id="e-secs" type="number" inputmode="numeric" min="0" value="${s.seconds}"></label>`
+        : `<div class="two"><label class="field">Kilos<input class="input" id="e-kg" type="text" inputmode="decimal" value="${fmtKg(s.weight)}"></label>
+           <label class="field">Repeticiones<input class="input" id="e-reps" type="number" inputmode="numeric" min="0" value="${s.reps}"></label></div>`}
+      <button type="button" class="btn btn-primary btn-block" data-act="save">Guardar cambios</button>
+      <button type="button" class="btn btn-ghost danger-text" data-act="delete">Borrar esta serie</button>`, { labelledBy: 'edit-title' });
+    sheet.el.addEventListener('click', async (e) => {
+      const act = e.target.closest('[data-act]')?.dataset.act;
+      if (!act) return;
+      let sets = [...setsOf(ex.name)];
+      if (act === 'delete') sets.splice(i, 1);
+      else if (timed) sets[i] = { ...s, seconds: Math.max(0, parseInt(sheet.el.querySelector('#e-secs').value, 10) || 0) };
+      else {
+        const w = parseFloat(String(sheet.el.querySelector('#e-kg').value).replace(',', '.'));
+        sets[i] = { ...s, weight: Number.isFinite(w) ? w : s.weight, reps: Math.max(0, parseInt(sheet.el.querySelector('#e-reps').value, 10) || 0) };
+      }
+      sets = sets.map((x, k) => ({ ...x, n: k + 1 }));
+      session = await saveExercise(ex.name, { type: ex.type, sets });
+      sheet.close();
+      toast(act === 'delete' ? 'Serie borrada.' : 'Serie actualizada.');
+      draw();
+    });
+  }
+
+  // ---------- Reloj de la sesión y panel de descanso ----------
+  function tickElapsed() {
+    const el = root.querySelector('#elapsed');
+    if (el) el.textContent = formatClock(Date.now() - session.startedAt, 'floor');
+  }
+  restUi = (v) => {
+    const t = root.querySelector('#rest-time');
+    const fill = root.querySelector('#rest-fill');
+    if (!t || !fill) return;
+    const showing = v.phase === 'idle' ? restSec * 1000 : v.remainingMs;
+    t.textContent = v.phase === 'done' ? '¡Listo!' : formatClock(showing);
+    fill.style.width = `${v.phase === 'running' || v.phase === 'paused' ? Math.round(100 * v.remainingMs / v.durationMs) : 0}%`;
+    root.querySelector('.rest-panel')?.classList.toggle('is-running', v.phase === 'running');
+  };
+  const clock = setInterval(tickElapsed, 1000);
+
+  draw();
+  document.body.classList.add('focus-mode');
+  return () => {
+    clearInterval(clock);
+    restUi = null;
+    workUi = null;
+    document.body.classList.remove('focus-mode');
+  };
+}

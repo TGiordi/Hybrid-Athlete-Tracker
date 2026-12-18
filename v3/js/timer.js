@@ -51,9 +51,26 @@ export function view(s, now) {
 }
 
 // Transiciones. Todas devuelven un estado nuevo.
-export function start(s, now, durationMs = s.durationMs) {
+// readyMs: 3 s para ponerse en posición; los descansos arrancan directo (0).
+export function start(s, now, durationMs = s.durationMs, readyMs = GET_READY_MS) {
   const base = initialState(s.mode, durationMs);
-  return { ...base, phase: 'ready', readyEndsAt: now + GET_READY_MS, endsAt: now + GET_READY_MS + durationMs };
+  if (!readyMs) return { ...base, phase: 'running', endsAt: now + durationMs, startedAt: now };
+  return { ...base, phase: 'ready', readyEndsAt: now + readyMs, endsAt: now + readyMs + durationMs };
+}
+
+// Suma o resta tiempo a una cuenta regresiva en marcha o en pausa (por ejemplo, ±15 s de descanso).
+export function adjust(s, now, deltaMs) {
+  const st = normalize(s, now);
+  if (st.mode !== 'countdown') return st;
+  if (st.phase === 'running') {
+    const left = Math.max(0, st.endsAt - now + deltaMs);
+    return { ...st, endsAt: now + left, durationMs: Math.max(st.durationMs, left) };
+  }
+  if (st.phase === 'paused') {
+    const left = Math.max(0, st.remainingMs + deltaMs);
+    return { ...st, remainingMs: left, durationMs: Math.max(st.durationMs, left) };
+  }
+  return st;
 }
 
 export function pause(s, now) {
@@ -80,8 +97,9 @@ export function setDuration(s, durationMs) {
 
 // Controlador con guardado, refresco en pantalla, pantalla encendida y vibración.
 export class Timer {
-  constructor(id, { mode = 'countdown', durationMs = 60000, onTick = () => {}, onDone = () => {}, onPhase = () => {} } = {}) {
+  constructor(id, { mode = 'countdown', durationMs = 60000, readyMs = GET_READY_MS, onTick = () => {}, onDone = () => {}, onPhase = () => {} } = {}) {
     this.key = `timer_${id}`;
+    this.readyMs = readyMs;
     this.state = initialState(mode, durationMs);
     this.onTick = onTick;
     this.onDone = onDone;
@@ -107,7 +125,8 @@ export class Timer {
     this.loop();
   }
 
-  start(durationMs) { return this.apply(start(this.state, Date.now(), durationMs)); }
+  start(durationMs) { return this.apply(start(this.state, Date.now(), durationMs, this.readyMs)); }
+  adjust(deltaMs) { return this.apply(adjust(this.state, Date.now(), deltaMs)); }
   pause() { return this.apply(pause(this.state, Date.now())); }
   resume() { return this.apply(resume(this.state, Date.now())); }
   reset() { return this.apply(reset(this.state)); }
@@ -134,7 +153,7 @@ export class Timer {
       const previous = this.lastPhase;
       this.lastPhase = v.phase;
       this.onPhase(v.phase, previous);
-      if (v.phase === 'done' && previous === 'running') {
+      if (v.phase === 'done' && (previous === 'running' || previous === 'ready')) {
         if (navigator.vibrate) navigator.vibrate([250, 120, 250, 120, 400]);
         this.onDone(v);
       }

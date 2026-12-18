@@ -7,8 +7,9 @@ import { kvGet, kvSet, kvDelete } from './store.js';
 import { enqueue } from './sync.js';
 
 const KEY = 'sesion_abierta';
-export const STALE_AFTER_MS = 3 * 60 * 60 * 1000; // 3 h sin actividad: probablemente quedó abierta
-const SUGGESTED_GAP_MS = 10 * 60 * 1000;           // fin sugerido: 10 min después de la última serie
+export const STALE_AFTER_MS = 3 * 60 * 60 * 1000;   // 3 h sin actividad: probablemente quedó abierta
+export const AUTO_CLOSE_MS = 12 * 60 * 60 * 1000;   // 12 h seguidas: se cierra sola
+const SUGGESTED_GAP_MS = 10 * 60 * 1000;            // fin sugerido: 10 min después de la última serie
 
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID()
   : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
@@ -24,14 +25,16 @@ export function localDate(ms) {
 
 export const getActiveSession = () => kvGet(KEY);
 
-export async function startSession({ userId, day, noteStart = '' }) {
+// plan: [{ name, sets, type, scheme, restSec, targetSec, routineId, imageUrl, youtubeUrl }] en el orden elegido.
+export async function startSession({ userId, day, title = '', mood = '', noteStart = '', plan = [] }) {
   const existing = await getActiveSession();
   if (existing) return existing;
   const now = Date.now();
   const session = {
-    clientId: uuid(), userId, day, noteStart,
+    clientId: uuid(), userId, day, title, mood, noteStart,
     startedAt: now, lastActivityAt: now,
-    exercises: {}, changes: [],
+    plan, current: plan[0]?.name || null,
+    exercises: {}, exStart: {}, restOverride: {}, changes: [],
   };
   await kvSet(KEY, session);
   return session;
@@ -50,13 +53,28 @@ export const setNoteStart = (text) => update((s) => { s.noteStart = text; });
 // Cambio del coach que vale solo para esta sesión.
 export const addSessionChange = (change) => update((s) => { s.changes.push({ ...change, at: Date.now() }); });
 
+// Pasa a otro ejercicio (por ejemplo, porque la máquina está ocupada).
+export const setCurrent = (name) => update((s) => {
+  s.current = name;
+  if (!s.exStart[name]) s.exStart[name] = Date.now();
+});
+
+// Descanso elegido para un ejercicio solo en esta sesión.
+export const setRestOverride = (name, sec) => update((s) => { s.restOverride[name] = sec; });
+
+// Ejercicio que no estaba en el plan del día.
+export const addToPlan = (item) => update((s) => { if (!s.plan.some((p) => p.name === item.name)) s.plan.push(item); });
+
 // Guarda las series de un ejercicio. Reemplaza lo que hubiera de ese ejercicio en el día de la sesión.
 // sets: [{ n, weight, reps }] para carga o [{ n, seconds }] para cronometrados.
-export async function saveExercise(name, { type = 'carga', sets = [], durationSec = 0 }) {
+export async function saveExercise(name, { type = 'carga', sets = [] }) {
+  const now = Date.now();
   const session = await update((s) => {
-    s.exercises[name] = { type, sets, durationSec, savedAt: Date.now() };
-    s.lastActivityAt = Date.now();
+    if (!s.exStart[name]) s.exStart[name] = now;
+    s.exercises[name] = { type, sets, savedAt: now };
+    s.lastActivityAt = now;
   });
+  const durationSec = Math.round((now - session.exStart[name]) / 1000);
   const logDate = localDate(session.startedAt);
   const rows = sets.map((set) => ({
     user_id: session.userId,
@@ -66,13 +84,13 @@ export async function saveExercise(name, { type = 'carga', sets = [], durationSe
     weight: type === 'tiempo' ? 0 : Number(set.weight) || 0,
     reps: type === 'tiempo' ? 0 : parseInt(set.reps, 10) || 0,
     time_seconds: type === 'tiempo' ? parseInt(set.seconds, 10) || 0 : 0,
-    exercise_duration: Math.round(durationSec) || 0,
+    exercise_duration: durationSec,
     log_date: logDate,
   }));
   if (rows.length) {
     await enqueue({ kind: 'upsert', table: 'workout_logs', rows, onConflict: 'user_id,exercise_name,log_date,set_number', label: name });
   }
-  // Borra las series que se desmarcaron (o todas, si no quedó ninguna).
+  // Borra las series que se quitaron (o todas, si no quedó ninguna).
   await enqueue({
     kind: 'delete', table: 'workout_logs', label: name,
     eq: { user_id: session.userId, exercise_name: name, log_date: logDate },
@@ -86,7 +104,7 @@ export function recoveryInfo(session, now = Date.now()) {
   if (!session) return null;
   const last = session.lastActivityAt || session.startedAt;
   const stale = now - last > STALE_AFTER_MS;
-  const suggestedEnd = Math.min(now, Math.max(session.startedAt, last + SUGGESTED_GAP_MS));
+  const suggestedEnd = Math.min(now, session.startedAt + AUTO_CLOSE_MS, Math.max(session.startedAt, last + SUGGESTED_GAP_MS));
   return { stale, lastActivityAt: last, suggestedEnd, exercises: Object.keys(session.exercises).length };
 }
 
@@ -94,7 +112,8 @@ export function recoveryInfo(session, now = Date.now()) {
 export async function finishSession({ endedAt = Date.now(), noteEnd = '' } = {}) {
   const session = await getActiveSession();
   if (!session) throw new Error('No hay una sesión abierta.');
-  const end = Math.max(endedAt, session.startedAt);
+  const end = Math.min(Math.max(endedAt, session.startedAt), session.startedAt + AUTO_CLOSE_MS);
+  const noteStart = [session.mood, session.noteStart].filter(Boolean).join('. ');
   const row = {
     client_id: session.clientId,
     user_id: session.userId,
@@ -103,7 +122,7 @@ export async function finishSession({ endedAt = Date.now(), noteEnd = '' } = {})
     started_at: new Date(session.startedAt).toISOString(),
     ended_at: new Date(end).toISOString(),
     day_of_week: session.day || null,
-    note_start: session.noteStart || null,
+    note_start: noteStart || null,
     note_end: noteEnd || null,
     changes: session.changes.length ? session.changes : null,
   };
@@ -112,6 +131,15 @@ export async function finishSession({ endedAt = Date.now(), noteEnd = '' } = {})
   await enqueue({ kind: 'upsert', table: 'workout_sessions', rows: [row], onConflict: 'client_id', label: 'Sesión' });
   await kvDelete(KEY);
   return row;
+}
+
+// Si la sesión lleva 12 h abierta, se cierra sola a la hora sugerida.
+// Devuelve la fila guardada, o null si no hizo falta.
+export async function autoCloseIfNeeded(now = Date.now()) {
+  const session = await getActiveSession();
+  if (!session || now - session.startedAt < AUTO_CLOSE_MS) return null;
+  const { suggestedEnd } = recoveryInfo(session, now);
+  return finishSession({ endedAt: suggestedEnd, noteEnd: 'Se cerró sola después de 12 horas abierta.' });
 }
 
 // "Sigo entrenando": marca actividad ahora para que no vuelva a preguntar.
