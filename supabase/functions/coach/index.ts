@@ -1,0 +1,85 @@
+import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+};
+
+const MODEL = "gemini-3.1-flash-lite-preview";
+const MAX_PROMPT = 2000;        // caracteres del pedido de rutina
+const MAX_HISTORY = 30;         // mensajes del chat que se mandan
+const MAX_HISTORY_CHARS = 20000;
+
+// Las respuestas siguen saliendo con estado 200 y { error } porque así las lee la versión actual de la app.
+const reply = (body: unknown) =>
+  new Response(JSON.stringify(body), { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 200 });
+
+serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (req.method !== "POST") return reply({ error: "Método no permitido." });
+
+  let admin: ReturnType<typeof createClient> | null = null;
+  let charged = false;
+  let userId = "";
+
+  try {
+    const authHeader = req.headers.get("Authorization");
+    if (!authHeader) throw new Error("Acceso denegado.");
+
+    const url = Deno.env.get("SUPABASE_URL") ?? "";
+    const userClient = createClient(url, Deno.env.get("SUPABASE_ANON_KEY") ?? "", {
+      global: { headers: { Authorization: authHeader } },
+    });
+    const { data: { user }, error: authError } = await userClient.auth.getUser();
+    if (authError || !user) throw new Error("Sesión inválida.");
+    userId = user.id;
+
+    // Validar el pedido antes de gastar un crédito.
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== "object") throw new Error("Pedido inválido.");
+
+    let geminiPayload: Record<string, unknown>;
+    if (body.action === "generate_routine") {
+      const prompt = String(body.prompt ?? "").trim().slice(0, MAX_PROMPT);
+      if (!prompt) throw new Error("Contame qué rutina querés armar.");
+      const sysPrompt = `Actúa como entrenador de élite y arma una rutina semanal para: "${prompt}". Devuelve ÚNICAMENTE un array JSON válido. Estructura: [{"day_of_week": "lunes", "exercise_name": "Nombre", "sets": 4, "target_reps": "8-12", "has_video": false, "youtube_url": "", "has_image": false, "image_url": ""}]. Todo video o imagen en false o vacío.`;
+      geminiPayload = { contents: [{ parts: [{ text: sysPrompt }] }] };
+    } else if (body.action === "chat") {
+      if (!Array.isArray(body.history) || body.history.length === 0) throw new Error("No hay mensajes para el coach.");
+      const history = body.history.slice(-MAX_HISTORY);
+      if (JSON.stringify(history).length > MAX_HISTORY_CHARS) throw new Error("La conversación es muy larga. Empezá una nueva.");
+      geminiPayload = {
+        systemInstruction: { parts: [{ text: "Eres el 'Coach Inteligente' de la app HAT. Eres un experto en biomecánica. Responde de forma amigable, usa emojis, y aplica formato Markdown (usa ** para negritas y saltos de línea para separar párrafos)." }] },
+        contents: history,
+      };
+    } else {
+      throw new Error("Acción desconocida.");
+    }
+
+    const apiKey = (Deno.env.get("GEMINI_API_KEY") ?? "").trim();
+    if (!apiKey) throw new Error("Falta configurar GEMINI_API_KEY en la bóveda.");
+
+    // Descontar el crédito de forma atómica con permisos del servidor.
+    admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "");
+    const { data: credit, error: creditError } = await admin.rpc("consume_ai_credit", { p_user: userId }).single();
+    if (creditError) throw new Error("No se pudieron revisar tus créditos.");
+    if (!credit.ok) throw new Error("Límite alcanzado. Esperá una hora para recibir más créditos.");
+    charged = !credit.infinite;
+
+    const googleResponse = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${apiKey}`,
+      { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(geminiPayload) },
+    );
+    const data = await googleResponse.json();
+    if (!googleResponse.ok) throw new Error(data.error?.message || "Rechazo de Google.");
+
+    return reply({ response: data, remaining_credits: credit.infinite ? "∞" : credit.remaining });
+  } catch (error) {
+    // Si el crédito ya se había descontado y la IA falló, se devuelve.
+    if (charged && admin && userId) await admin.rpc("refund_ai_credit", { p_user: userId });
+    const msg = error instanceof Error ? error.message : String(error);
+    return reply({ error: msg });
+  }
+});
