@@ -12,6 +12,8 @@ function plugin(name) {
   return cache[name];
 }
 
+export const nativePlugin = (name) => plugin(name);
+
 // ---------- Avisos (suenan aunque el celular esté bloqueado) ----------
 let channelReady = null;
 async function ensureChannel() {

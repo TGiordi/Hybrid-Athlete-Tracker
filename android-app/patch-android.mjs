@@ -14,9 +14,10 @@ let manifest = readFileSync(manifestPath, 'utf8');
 const perms = [
   '<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />',
   '<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />',
-  '<uses-feature android:name="android.hardware.location.gps" android:required="false" />',
   '<uses-permission android:name="android.permission.VIBRATE" />',
   '<uses-permission android:name="android.permission.WAKE_LOCK" />',
+  '<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />',
+  '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />',
   '<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />',
   '<uses-permission android:name="android.permission.USE_EXACT_ALARM" />',
   '<uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />',
@@ -35,6 +36,14 @@ writeFileSync(join(drawable, 'ic_stat_hat.xml'), `<?xml version="1.0" encoding="
   <path android:fillColor="#FFFFFFFF" android:pathData="${parts.map((p) => rect(...p)).join(' ')}" />
 </vector>
 `);
+
+// 2b. Nombre del canal de la notificación del recorrido (se ve al mantenerla apretada)
+const stringsPath = join(app, 'src', 'main', 'res', 'values', 'strings.xml');
+let strings = readFileSync(stringsPath, 'utf8');
+if (!strings.includes('capacitor_background_geolocation_notification_channel_name')) {
+  strings = strings.replace('</resources>', '    <string name="capacitor_background_geolocation_notification_channel_name">Recorrido en curso</string>\n    <string name="capacitor_background_geolocation_notification_icon">drawable/ic_stat_hat</string>\n</resources>');
+  writeFileSync(stringsPath, strings);
+}
 
 // 3. Versión y firma
 const groovy = join(app, 'build.gradle');

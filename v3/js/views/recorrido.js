@@ -1,11 +1,13 @@
 // Recorrido en curso con el GPS: tiempo, distancia, velocidad o ritmo, y dibujo del camino.
 import { esc, toast } from '../ui.js';
 import {
-  KINDS, ASK_AFTER_MS, getOpenActivity, addPoint, pauseActivity, resumeActivity, finishActivity, discardActivity,
+  KINDS, ASK_AFTER_MS, getOpenActivity, pauseActivity, resumeActivity, finishActivity, discardActivity,
   setActivityMeta, elapsedMs, measure, trackSvg, loadRoutes, fmtKm, fmtKmh, fmtPace, fmtHms,
 } from '../activity.js';
 import { formatClock } from '../timer.js';
 import { openSheet } from './status.js';
+import { onGps, gpsStatus, syncTracking, stopTracking, openLocationSettings } from '../gps.js';
+import { isNative } from '../native.js';
 
 const BACK = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg>';
 
@@ -14,9 +16,8 @@ export async function renderRecorrido(root, { user }) {
   if (!act) { location.hash = '#/actividad'; return () => {}; }
   const routes = await loadRoutes(user.id);
   let gps = 'buscando';
-  let watchId = null;
   let wakeLock = null;
-  let lastFix = 0;
+  const native = isNative();
   let askedAt = act.askedAt || 0;
 
   root.innerHTML = `
@@ -35,7 +36,10 @@ export async function renderRecorrido(root, { user }) {
     </section>
     ${routes.length ? `<section class="section"><span class="muted small">Este recorrido es</span>
       <div class="chips-wrap">${routes.map((r) => `<button type="button" class="chip" data-route="${r.id}" aria-pressed="${act.routeId === r.id}">${esc(r.name)}</button>`).join('')}</div></section>` : ''}
-    <p class="muted small section">La pantalla queda encendida mientras grabás. Si la bloqueás o cambiás de app, el celular puede dejar de medir.</p>
+    <p class="muted small section">${native
+      ? 'Podés apagar la pantalla, guardar el celular o usar otras apps: HAT sigue midiendo y lo vas a ver en la notificación.'
+      : 'En el navegador la pantalla queda encendida mientras grabás: si la bloqueás, deja de medir. Con la app de Android (Herramientas › Descargar la app) podés apagarla.'}</p>
+    <div class="section" id="perm" hidden><button type="button" class="btn btn-outline btn-block" id="settings">Abrir los permisos de ubicación</button></div>
     <div class="clock-actions section">
       <button type="button" class="btn btn-outline" id="pause">Pausar</button>
       <button type="button" class="btn btn-primary" id="finish">Terminar</button>
@@ -54,7 +58,8 @@ export async function renderRecorrido(root, { user }) {
     const rate = act.kind === 'bici' ? fmtKmh(speed) : fmtPace(distanceM > 50 ? t / (distanceM / 1000) : 0);
     $('#metrics').innerHTML = [[fmtKm(distanceM), 'distancia'], [rate, act.kind === 'bici' ? 'velocidad media' : 'ritmo medio'], [fmtHms(movingSec), 'en movimiento']]
       .map(([v, l]) => `<div><strong>${v}</strong><span>${l}</span></div>`).join('');
-    $('#track').innerHTML = trackSvg(act.points) || `<p class="muted center">${gps === 'sin-permiso' ? 'Sin permiso de ubicación. Activalo en los ajustes del navegador o de la app.' : 'Esperando la señal del GPS…'}</p>`;
+    $('#track').innerHTML = trackSvg(act.points) || `<p class="muted center">${gps === 'sin-permiso' ? 'HAT no tiene permiso para usar la ubicación. Sin eso no puede medir el recorrido.' : (act.pausedAt ? 'En pausa.' : 'Esperando la señal del GPS…')}</p>`;
+    $('#perm').hidden = !(native && gps === 'sin-permiso');
     const pill = $('#gps');
     pill.className = `gps-pill ${gps}`;
     pill.lastChild.textContent = { buscando: 'Buscando GPS', ok: 'GPS', debil: 'GPS débil', 'sin-permiso': 'Sin GPS' }[gps];
@@ -62,23 +67,12 @@ export async function renderRecorrido(root, { user }) {
     if (ms > ASK_AFTER_MS && Date.now() - askedAt > ASK_AFTER_MS / 2) askContinue();
   }
 
-  function startGps() {
-    if (!('geolocation' in navigator)) { gps = 'sin-permiso'; draw(); return; }
-    watchId = navigator.geolocation.watchPosition(async (pos) => {
-      lastFix = Date.now();
-      gps = pos.coords.accuracy <= 35 ? 'ok' : 'debil';
-      if (await addPoint(pos)) act = await getOpenActivity();
-      draw();
-    }, (err) => {
-      gps = err.code === 1 ? 'sin-permiso' : 'debil';
-      draw();
-    }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
-  }
-
+  // En el navegador hace falta la pantalla encendida; en la app de Android no.
   async function keepAwake() {
+    if (native) return;
     try { if ('wakeLock' in navigator && document.visibilityState === 'visible') wakeLock = await navigator.wakeLock.request('screen'); } catch { /* sin bloqueo */ }
   }
-  const onVisible = () => { if (document.visibilityState === 'visible') { keepAwake(); draw(); } };
+  const onVisible = async () => { if (document.visibilityState === 'visible') { keepAwake(); act = (await getOpenActivity()) || act; draw(); } };
 
   function askContinue() {
     askedAt = Date.now();
@@ -110,7 +104,8 @@ export async function renderRecorrido(root, { user }) {
       const a = e.target.closest('[data-a]')?.dataset.a;
       if (!a) return;
       if (a === 'back') { sheet.close(); return; }
-      if (a === 'discard') { await discardActivity(); sheet.close(); toast('Recorrido descartado.'); location.hash = '#/actividad'; return; }
+      if (a === 'discard') { await stopTracking(); await discardActivity(); sheet.close(); toast('Recorrido descartado.'); location.hash = '#/actividad'; return; }
+      await stopTracking();
       const row = await finishActivity({ title: sheet.el.querySelector('#f-title').value.trim(), note: sheet.el.querySelector('#f-note').value.trim() });
       sheet.close();
       toast(`Recorrido guardado: ${fmtKm(row.distance_m)}.`);
@@ -124,19 +119,22 @@ export async function renderRecorrido(root, { user }) {
     act = await setActivityMeta({ routeId: id });
     root.querySelectorAll('[data-route]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.route === id)));
   }));
-  $('#pause').addEventListener('click', async () => { act = act.pausedAt ? await resumeActivity() : await pauseActivity(); draw(); });
+  $('#pause').addEventListener('click', async () => { act = act.pausedAt ? await resumeActivity() : await pauseActivity(); await syncTracking(); draw(); });
+  $('#settings').addEventListener('click', openLocationSettings);
   $('#finish').addEventListener('click', openFinish);
 
   drawKind();
-  startGps();
+  // El GPS sigue aunque salgas de esta pantalla: se corta solo al pausar, terminar o descartar.
+  const offGps = onGps(async () => { gps = gpsStatus(); act = (await getOpenActivity()) || act; draw(); });
+  syncTracking();
   keepAwake();
   document.addEventListener('visibilitychange', onVisible);
-  const tick = setInterval(() => { if (Date.now() - lastFix > 30000 && gps === 'ok') gps = 'debil'; draw(); }, 1000);
+  const tick = setInterval(() => { gps = gpsStatus(); draw(); }, 1000);
   draw();
 
   return () => {
     clearInterval(tick);
-    if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+    offGps();
     document.removeEventListener('visibilitychange', onVisible);
     if (wakeLock) wakeLock.release().catch(() => {});
     document.body.classList.remove('focus-mode', 'no-rest');

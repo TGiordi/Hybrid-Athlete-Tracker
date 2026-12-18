@@ -3,7 +3,8 @@
   "appName": "HAT",
   "webDir": "www",
   "android": {
-    "backgroundColor": "#F3EEE3"
+    "backgroundColor": "#F3EEE3",
+    "useLegacyBridge": true
   },
   "plugins": {
     "LocalNotifications": {

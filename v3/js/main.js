@@ -17,6 +17,7 @@ import { mountSyncChip, checkRecovery } from './views/status.js';
 import { initSync, flush } from './sync.js';
 import { autoCloseIfNeeded } from './session.js';
 import { getOpenActivity } from './activity.js';
+import { syncTracking } from './gps.js';
 import { fmtDuration } from './data.js';
 import { toast } from './ui.js';
 import './install.js';
@@ -100,6 +101,7 @@ function showApp(user) {
     // Si quedó un recorrido grabándose (por ejemplo, se cerró la app), se vuelve a esa pantalla.
     // Ahí mismo se pregunta si sigue cuando lleva 12 horas.
     const act = await getOpenActivity();
+    if (act) syncTracking(); // si la app se había cerrado en pleno recorrido, el GPS vuelve a medir
     if (act && currentRoute() !== 'recorrido') { location.hash = '#/recorrido'; return; }
     render();
     checkRecovery(user);
