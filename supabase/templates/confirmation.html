@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light"><title>Confirmá tu mail</title></head>
+<body style="margin:0;padding:0;background:#F3EEE3;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#F3EEE3" style="background:#F3EEE3;">
+  <tr><td align="center" style="padding:32px 16px;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:480px;">
+      <tr><td style="padding:0 4px 16px 4px;">
+        <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+          <td><img src="https://tgiordi.github.io/Hybrid-Athlete-Tracker/v3/icons/icon-192.png" width="36" height="36" alt="" style="display:block;border:0;border-radius:9px;"></td>
+          <td style="padding-left:10px;font-family:'Montserrat', 'Helvetica Neue', Arial, sans-serif;font-size:18px;font-weight:800;color:#1A2333;">HAT</td>
+        </tr></table>
+      </td></tr>
+      <tr><td bgcolor="#FBF8F1" style="background:#FBF8F1;border:1px solid #DCD2BF;border-radius:18px;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+          <tr><td style="padding:32px 32px 8px 32px;font-family:'Montserrat', 'Helvetica Neue', Arial, sans-serif;font-size:24px;line-height:30px;font-weight:800;color:#1A2333;">Confirmá tu mail</td></tr>
+          <tr><td style="padding:0 32px 20px 32px;font-family:'Montserrat', 'Helvetica Neue', Arial, sans-serif;font-size:15px;line-height:23px;color:#1A2333;">Te registraste en HAT con <strong>{{ .Email }}</strong>. Tocá el botón para activar la cuenta y empezar a registrar tus entrenamientos.</td></tr>
+          <tr><td style="padding:8px 32px 8px 32px;">
+            <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+              <td bgcolor="#1F3A5F" style="border-radius:12px;">
+                <a href="{{ .ConfirmationURL }}" style="display:inline-block;padding:14px 28px;font-family:'Montserrat', 'Helvetica Neue', Arial, sans-serif;font-size:15px;font-weight:700;color:#FBF8F1;text-decoration:none;border-radius:12px;">Confirmar mi cuenta</a>
+              </td></tr></table>
+          </td></tr>
+          <tr><td style="padding:20px 32px 0 32px;font-family:'Montserrat', 'Helvetica Neue', Arial, sans-serif;font-size:12px;line-height:18px;color:#5F5A50;">
+            Si el botón no abre, copiá este link en el navegador.<br>
+            <a href="{{ .ConfirmationURL }}" style="color:#1F3A5F;word-break:break-all;">{{ .ConfirmationURL }}</a>
+          </td></tr>
+          <tr><td style="padding:24px 32px 32px 32px;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+              <td style="border-top:1px solid #DCD2BF;padding-top:16px;font-family:'Montserrat', 'Helvetica Neue', Arial, sans-serif;font-size:12px;line-height:18px;color:#5F5A50;">Si no te registraste en HAT, ignorá este mail. La cuenta no se activa.</td>
+            </tr></table>
+          </td></tr>
+        </table>
+      </td></tr>
+      <tr><td align="center" style="padding:20px 8px 0 8px;font-family:'Montserrat', 'Helvetica Neue', Arial, sans-serif;font-size:11px;line-height:16px;color:#5F5A50;">
+        HAT · Hybrid Athlete Tracker<br>Este mail se envía automáticamente. Las respuestas no se leen.
+      </td></tr>
+    </table>
+  </td></tr>
+</table>
+</body></html>
