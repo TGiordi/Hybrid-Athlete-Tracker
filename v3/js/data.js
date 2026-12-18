@@ -1,7 +1,7 @@
 // Datos de la rutina y del historial, con copia en el celular para usarlos sin señal.
 import { supabase } from './config.js';
 import { kvGet, kvSet } from './store.js';
-import { enqueue } from './sync.js';
+import { enqueue, hasPendingFor } from './sync.js';
 
 export const DAY_KEYS = ['lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado', 'domingo'];
 export const DAY_NAMES = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
@@ -34,6 +34,9 @@ function normalizeExercise(row) {
   const parsed = parseTarget(row.target_reps, type);
   return {
     routineId: row.id,
+    day: normDay(row.day_of_week),
+    catalogId: row.catalog_id || '',
+    group: row.superset_group || '',
     name: row.exercise_name,
     sets: row.sets || 1,
     type,
@@ -51,6 +54,11 @@ function normalizeExercise(row) {
 // Rutina completa: { byDay: { lunes: [...] }, days: { lunes: { title, warmup } }, fromCache }
 export async function loadRoutine(userId) {
   const cacheKey = `rutina_${userId}`;
+  // Si hay cambios de la rutina sin subir, lo guardado en el celular es lo más nuevo.
+  if (await hasPendingFor(['user_routines', 'routine_warmups'])) {
+    const cached = await kvGet(cacheKey);
+    if (cached) return { ...cached, fromCache: true };
+  }
   try {
     const [r, w] = await Promise.all([
       supabase.from('user_routines').select('*').eq('user_id', userId)
@@ -63,6 +71,7 @@ export async function loadRoutine(userId) {
       const d = normDay(row.day_of_week);
       if (byDay[d]) byDay[d].push(normalizeExercise(row));
     }
+    for (const d of DAY_KEYS) detectGroups(byDay[d]);
     const days = Object.fromEntries(DAY_KEYS.map((d) => [d, { title: '', warmup: [] }]));
     for (const row of (w.error ? [] : w.data) || []) {
       const d = normDay(row.day_of_week);
@@ -77,6 +86,132 @@ export async function loadRoutine(userId) {
     throw error;
   }
 }
+
+// Superseries cargadas antes de existir el campo: ejercicios seguidos con el mismo prefijo
+// ("Superserie: …", "Circuito Core: …") se toman como un grupo.
+const GROUP_PREFIX = /^\s*((?:super\s*serie|biserie|triserie|circuito)[^:]*):/i;
+const prefixKey = (name) => { const m = String(name).match(GROUP_PREFIX); return m ? m[1].toLowerCase().replace(/\s+/g, ' ') : null; };
+export function detectGroups(list) {
+  let n = 0;
+  for (let i = 0; i < list.length; i += 1) {
+    if (list[i].group) continue;
+    const key = prefixKey(list[i].name);
+    if (!key) continue;
+    let j = i;
+    while (j + 1 < list.length && !list[j + 1].group && prefixKey(list[j + 1].name) === key) j += 1;
+    if (j > i) {
+      n += 1;
+      for (let k = i; k <= j; k += 1) list[k].group = `auto-${n}`;
+      i = j;
+    }
+  }
+  return list;
+}
+
+// Integrantes de la superserie de un ejercicio, en el orden de la lista.
+export const groupMembers = (list, ex) => (ex.group ? list.filter((e) => e.group === ex.group) : [ex]);
+
+// Imagen del catálogo elegida a mano para un ejercicio de la rutina.
+export async function saveCatalogChoice(userId, routineId, catalogId) {
+  if (!routineId) return;
+  await enqueue({ kind: 'update', table: 'user_routines', values: { catalog_id: catalogId }, eq: { id: routineId, user_id: userId }, label: 'Imagen del ejercicio' });
+  await patchCache(userId, (ex) => { if (ex.routineId === routineId) ex.catalogId = catalogId; });
+}
+
+async function patchCache(userId, fn) {
+  const cacheKey = `rutina_${userId}`;
+  const cached = await kvGet(cacheKey);
+  if (!cached) return;
+  for (const list of Object.values(cached.byDay)) list.forEach(fn);
+  await kvSet(cacheKey, cached);
+}
+
+const uuid = () => (crypto.randomUUID ? crypto.randomUUID()
+  : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+  }));
+export const newId = uuid;
+
+// Texto que entiende también la versión anterior de la app: "8-10 reps - 90s rest".
+export function targetText(ex) {
+  const head = ex.type === 'tiempo' ? `${ex.targetSec}s` : (ex.scheme || '10 reps');
+  return `${head} - ${ex.restSec}s rest`;
+}
+
+// Guarda un día completo de la rutina (ejercicios, nombre y entrada en calor).
+export async function saveRoutineDay(userId, day, { title, warmup, exercises, removedIds }) {
+  const groups = {};
+  const rows = exercises.map((ex, i) => {
+    let group = ex.group || null;
+    if (group) { if (!groups[group]) groups[group] = `g${Object.keys(groups).length + 1}`; group = groups[group]; }
+    return {
+      id: ex.routineId,
+      user_id: userId,
+      day_of_week: day,
+      exercise_name: ex.name.trim(),
+      sets: Math.max(1, parseInt(ex.sets, 10) || 1),
+      target_reps: targetText(ex),
+      exercise_type: ex.type,
+      order_index: i,
+      rest_seconds: ex.restSec,
+      target_seconds: ex.type === 'tiempo' ? ex.targetSec : null,
+      catalog_id: ex.catalogId || null,
+      superset_group: group,
+      notes: ex.notes || null,
+    };
+  });
+  await enqueue({ kind: 'upsert', table: 'routine_warmups', rows: [{ user_id: userId, day_of_week: day, title: title || null, items: warmup, updated_at: new Date().toISOString() }], onConflict: 'user_id,day_of_week', label: 'Rutina' });
+  if (rows.length) await enqueue({ kind: 'upsert', table: 'user_routines', rows, onConflict: 'id', label: 'Rutina' });
+  if (removedIds.length) await enqueue({ kind: 'delete', table: 'user_routines', eq: { user_id: userId }, in: { column: 'id', values: removedIds }, label: 'Rutina' });
+  // Copia local para que Hoy lo muestre enseguida, aun sin señal.
+  const cacheKey = `rutina_${userId}`;
+  const cached = (await kvGet(cacheKey)) || { byDay: Object.fromEntries(DAY_KEYS.map((d) => [d, []])), days: Object.fromEntries(DAY_KEYS.map((d) => [d, { title: '', warmup: [] }])) };
+  cached.byDay[day] = rows.map((r) => normalizeExercise({ ...r, has_image: false, has_video: false }));
+  cached.days[day] = { title: title || '', warmup };
+  await kvSet(cacheKey, cached);
+}
+
+// ---------- Cambios del coach ----------
+// changes: [{ op: 'replace'|'add'|'remove'|'modify', target, exercise: { name, sets, type, scheme, targetSec, restSec }, reason }]
+const sameName = (a, b) => normDay(a) === normDay(b);
+function fromCoach(e, base = {}) {
+  const type = e.type === 'tiempo' ? 'tiempo' : (e.type === 'carga' ? 'carga' : base.type || 'carga');
+  return {
+    ...base,
+    name: e.name || base.name,
+    sets: Math.max(1, parseInt(e.sets, 10) || base.sets || 3),
+    type,
+    scheme: e.scheme || base.scheme || '10 reps',
+    repsHint: parseInt(String(e.scheme || '').match(/\d+/)?.[0], 10) || base.repsHint || 10,
+    targetSec: parseInt(e.targetSec, 10) || base.targetSec || 45,
+    restSec: Number.isFinite(Number(e.restSec)) && e.restSec !== '' && e.restSec !== null ? Number(e.restSec) : (base.restSec ?? 90),
+    catalogId: e.name && base.name && e.name !== base.name ? '' : (base.catalogId || ''),
+  };
+}
+export function applyChanges(list, changes) {
+  let out = list.map((e) => ({ ...e }));
+  for (const c of changes || []) {
+    const i = out.findIndex((e) => sameName(e.name, c.target || ''));
+    if (c.op === 'remove') { if (i >= 0) out.splice(i, 1); continue; }
+    if (c.op === 'add' || i < 0) {
+      if (c.exercise?.name) out.push(fromCoach(c.exercise, { routineId: newId(), group: '', notes: '' }));
+      continue;
+    }
+    if (c.op === 'replace') out[i] = fromCoach(c.exercise || {}, { ...out[i], catalogId: '' });
+    if (c.op === 'modify') out[i] = fromCoach({ ...c.exercise, name: c.exercise?.name || out[i].name }, out[i]);
+  }
+  return out;
+}
+export function describeChange(c) {
+  const e = c.exercise || {};
+  const what = e.name ? `${e.name}${e.sets ? `, ${e.sets} × ${e.type === 'tiempo' ? `${e.targetSec || 45} s` : (e.scheme || '')}` : ''}` : '';
+  return { replace: `Cambiar ${c.target} por ${what}`, add: `Agregar ${what}`, remove: `Sacar ${c.target}`, modify: `Ajustar ${c.target}: ${what}` }[c.op] || what;
+}
+
+// Cambios "solo por hoy" guardados antes de empezar la sesión.
+export const getTempChanges = (userId, date, day) => kvGet(`cambios_${userId}_${date}_${day}`);
+export const setTempChanges = (userId, date, day, changes) => kvSet(`cambios_${userId}_${date}_${day}`, changes);
 
 // Últimas series y mejor marca de cada ejercicio, para "La vez pasada" y los récords.
 // Devuelve { [nombre]: { date, sets: [...], bestWeight, bestSeconds } }

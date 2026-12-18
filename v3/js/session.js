@@ -26,7 +26,7 @@ export function localDate(ms) {
 export const getActiveSession = () => kvGet(KEY);
 
 // plan: [{ name, sets, type, scheme, restSec, targetSec, routineId, imageUrl, youtubeUrl }] en el orden elegido.
-export async function startSession({ userId, day, title = '', mood = '', noteStart = '', plan = [] }) {
+export async function startSession({ userId, day, title = '', mood = '', noteStart = '', plan = [], changes = [] }) {
   const existing = await getActiveSession();
   if (existing) return existing;
   const now = Date.now();
@@ -34,7 +34,7 @@ export async function startSession({ userId, day, title = '', mood = '', noteSta
     clientId: uuid(), userId, day, title, mood, noteStart,
     startedAt: now, lastActivityAt: now,
     plan, current: plan[0]?.name || null,
-    exercises: {}, exStart: {}, restOverride: {}, changes: [],
+    exercises: {}, exStart: {}, restOverride: {}, changes: changes.map((c) => ({ ...c, temporal: true, at: now })),
   };
   await kvSet(KEY, session);
   return session;
@@ -52,6 +52,13 @@ export const setNoteStart = (text) => update((s) => { s.noteStart = text; });
 
 // Cambio del coach que vale solo para esta sesión.
 export const addSessionChange = (change) => update((s) => { s.changes.push({ ...change, at: Date.now() }); });
+
+// Aplica cambios del coach al plan de la sesión en curso y los registra para el reporte.
+export const replacePlan = (plan, changes) => update((s) => {
+  s.plan = plan;
+  if (!plan.some((p) => p.name === s.current)) s.current = plan.find((p) => (s.exercises[p.name]?.sets.length || 0) < p.sets)?.name || plan[0]?.name || null;
+  for (const c of changes) s.changes.push({ ...c, temporal: true, at: Date.now() });
+});
 
 // Pasa a otro ejercicio (por ejemplo, porque la máquina está ocupada).
 export const setCurrent = (name) => update((s) => {

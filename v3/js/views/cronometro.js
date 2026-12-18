@@ -29,7 +29,6 @@ function cueSounds(mode, v) {
   c.ready = null;
   if (v.phase !== 'running') { c.last10 = false; c.target = false; return; }
   if (mode === 'countdown' && v.durationMs >= 20000 && v.remainingMs <= 10000 && !c.last10) { c.last10 = true; playSound('last10'); }
-  if (mode === 'stopwatch' && !c.target && v.elapsedMs >= prefs().target * 1000) { c.target = true; playSound('restEnd'); }
 }
 
 async function ensureTimers() {
@@ -82,7 +81,7 @@ export async function renderCronometro(root) {
       <label class="field custom-field" hidden>Segundos
         <input class="input" type="number" inputmode="numeric" min="5" max="3600">
       </label>
-      <p class="muted small clock-help">Al tocar Empezar tenés 3 segundos para ponerte en posición. Mientras corre, la pantalla queda encendida.</p>
+      <p class="muted small clock-help"></p>
     </section>`;
 
   const $ = (sel) => root.querySelector(sel);
@@ -99,11 +98,17 @@ export async function renderCronometro(root) {
 
   function renderControls() {
     root.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.mode === p.mode)));
-    $('.clock-target-label').textContent = p.mode === 'countdown' ? 'Duración' : 'Aviso a los';
+    const countdown = p.mode === 'countdown';
+    $('.clock-target-label').hidden = !countdown;
+    $('.presets').hidden = !countdown;
+    $('.clock-target-label').textContent = 'Duración';
     const presets = PRESETS.map((s) => `<button type="button" class="preset" data-secs="${s}" aria-pressed="${!p.custom && p.target === s}">${s} s</button>`).join('')
       + `<button type="button" class="preset" data-custom aria-pressed="${p.custom}">${p.custom ? `${esc(p.target)} s` : 'Otro'}</button>`;
     $('.presets').innerHTML = presets;
-    customField.hidden = !p.custom;
+    customField.hidden = !p.custom || !countdown;
+    $('.clock-help').textContent = countdown
+      ? 'Al tocar Empezar hay una cuenta de 3 segundos antes de arrancar. Mientras corre, la pantalla queda encendida.'
+      : 'Cuenta sin límite hasta que lo detengas. Al tocar Empezar hay una cuenta de 3 segundos antes de arrancar.';
     customInput.value = p.customValue;
   }
 
@@ -123,19 +128,20 @@ export async function renderCronometro(root) {
     const ms = p.mode === 'countdown' ? v.remainingMs : v.elapsedMs;
     timeEl.textContent = formatClock(ms, p.mode === 'countdown' ? 'ceil' : 'floor');
     const targetMs = p.target * 1000;
-    const frac = p.mode === 'countdown' ? v.progress : Math.min(1, v.elapsedMs / targetMs);
+    // En el cronómetro el anillo da una vuelta por minuto.
+    const frac = p.mode === 'countdown' ? v.progress : (v.elapsedMs % 60000) / 60000;
     ring.setAttribute('stroke-dasharray', `${(frac * CIRC).toFixed(1)} ${CIRC}`);
     ring.style.opacity = frac > 0 ? '1' : '0';
-    ring.classList.toggle('done', v.phase === 'done' || (p.mode === 'stopwatch' && frac >= 1));
+    ring.classList.toggle('done', v.phase === 'done');
     const sub = {
-      idle: p.mode === 'countdown' ? `de ${formatClock(targetMs)}` : `aviso a los ${formatClock(targetMs)}`,
-      ready: 'Ponete en posición',
-      running: p.mode === 'countdown' ? `de ${formatClock(targetMs)}` : `aviso a los ${formatClock(targetMs)}`,
+      idle: p.mode === 'countdown' ? `de ${formatClock(targetMs)}` : 'sin límite',
+      ready: '',
+      running: p.mode === 'countdown' ? `de ${formatClock(targetMs)}` : '',
       paused: 'En pausa',
       done: '¡Listo!',
     };
     subEl.textContent = sub[v.phase];
-    mainBtn.textContent = { idle: 'Empezar', ready: 'Cancelar', running: 'Pausar', paused: 'Seguir', done: 'Empezar de nuevo' }[v.phase];
+    mainBtn.textContent = { idle: 'Empezar', ready: 'Cancelar', running: p.mode === 'countdown' ? 'Pausar' : 'Detener', paused: 'Seguir', done: 'Empezar de nuevo' }[v.phase];
   }
 
   ui = { mode: p.mode, tick };
@@ -167,7 +173,7 @@ export async function renderCronometro(root) {
       unlockAudio();
       const timer = current();
       const phase = timer.state.phase;
-      if (phase === 'idle' || phase === 'done') await timer.start(p.target * 1000);
+      if (phase === 'idle' || phase === 'done') await timer.start(p.mode === 'countdown' ? p.target * 1000 : 0);
       else if (phase === 'running' || phase === 'ready') await timer.pause();
       else if (phase === 'paused') await timer.resume();
       return;

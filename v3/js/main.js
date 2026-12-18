@@ -3,7 +3,12 @@ import { supabase } from './config.js';
 import { applyTheme } from './theme.js';
 import { initLanding, startTypewriter, openAuth } from './landing.js';
 import { renderHerramientas } from './views/herramientas.js';
-import { renderPronto } from './views/pronto.js';
+import { renderRutina } from './views/rutina.js';
+import { renderActividad } from './views/actividad.js';
+import { renderRecorrido } from './views/recorrido.js';
+import { renderHistorial } from './views/historial.js';
+import { renderProgreso } from './views/progreso.js';
+import { renderCoach } from './views/coach.js';
 import { renderCronometro, initCronometro } from './views/cronometro.js';
 import { renderHoy } from './views/hoy.js';
 import { renderSesion, initSessionTimers } from './views/sesion.js';
@@ -11,6 +16,7 @@ import { renderFin } from './views/fin.js';
 import { mountSyncChip, checkRecovery } from './views/status.js';
 import { initSync, flush } from './sync.js';
 import { autoCloseIfNeeded } from './session.js';
+import { getOpenActivity } from './activity.js';
 import { fmtDuration } from './data.js';
 import { toast } from './ui.js';
 import './install.js';
@@ -21,14 +27,17 @@ const ROUTES = {
   hoy: renderHoy,
   sesion: renderSesion,
   fin: renderFin,
-  actividad: renderPronto,
-  progreso: renderPronto,
-  coach: renderPronto,
+  rutina: renderRutina,
+  actividad: renderActividad,
+  recorrido: renderRecorrido,
+  historial: renderHistorial,
+  progreso: renderProgreso,
+  coach: renderCoach,
   herramientas: renderHerramientas,
   cronometro: renderCronometro
 };
 // Pestaña de la barra que queda marcada en cada ruta.
-const TAB_OF = { cronometro: 'herramientas', sesion: 'hoy', fin: 'hoy' };
+const TAB_OF = { cronometro: 'herramientas', sesion: 'hoy', fin: 'hoy', rutina: 'hoy', recorrido: 'actividad', historial: 'actividad' };
 
 let currentUser = null;
 let cleanup = null;   // lo que deja la pantalla anterior (intervalos, etc.)
@@ -85,7 +94,14 @@ function showApp(user) {
   } else {
     flush();
   }
-  autoClose().then(() => { render(); checkRecovery(user); });
+  autoClose().then(async () => {
+    // Si quedó un recorrido grabándose (por ejemplo, se cerró la app), se vuelve a esa pantalla.
+    // Ahí mismo se pregunta si sigue cuando lleva 12 horas.
+    const act = await getOpenActivity();
+    if (act && currentRoute() !== 'recorrido') { location.hash = '#/recorrido'; return; }
+    render();
+    checkRecovery(user);
+  });
 }
 
 // Una sesión de gimnasio abierta 12 horas seguidas se cierra sola.

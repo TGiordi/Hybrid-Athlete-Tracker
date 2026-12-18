@@ -1,13 +1,16 @@
 // Hoy: días de la semana, entrada en calor, ejercicios (con orden propio) y empezar sesión.
 import { esc, toast } from '../ui.js';
 import { resolved, toggleTheme } from '../theme.js';
-import { LEGACY_URL } from '../config.js';
 import {
   DAY_KEYS, DAY_NAMES, DAY_SHORT, MONTHS, dayIndex, loadRoutine, getDayOrder, setDayOrder, applyOrder,
-  getWarmupDone, setWarmupDone, fmtRest,
+  getWarmupDone, setWarmupDone, fmtRest, groupMembers, getTempChanges, setTempChanges, applyChanges, describeChange,
 } from '../data.js';
+import { loadActivities, loadRoutes } from '../activity.js';
+import { openManual, ICON as ACT_ICON, activityTitle, activityDetail } from './actividad.js';
+import { openAdjust } from './coach.js';
 import { getActiveSession, startSession, localDate } from '../session.js';
 import { openSheet } from './status.js';
+import { openGuide } from './guia.js';
 
 const ICO = {
   timer: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13.5" r="7.5"></circle><path d="M12 13.5V9.5M10 2.5h4M18.5 6l1.5-1.5"></path></svg>',
@@ -49,13 +52,20 @@ export async function renderHoy(root, { user }) {
 
   const active = await getActiveSession();
   let ordering = false;
+  let acts = [];
+  let alive = true;
+  loadActivities(user.id).then((l) => { acts = l; if (alive) draw(); }).catch(() => {});
 
   async function draw() {
+    if (!alive) return;
     const dayKey = DAY_KEYS[selectedDay];
     const date = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + selectedDay);
     const isToday = selectedDay === todayIdx;
     const info = routine.days[dayKey] || { title: '', warmup: [] };
-    const list = applyOrder(routine.byDay[dayKey] || [], await getDayOrder(user.id, dayKey));
+    const ordered = applyOrder(routine.byDay[dayKey] || [], await getDayOrder(user.id, dayKey));
+    const temp = (await getTempChanges(user.id, localDate(date.getTime()), dayKey)) || [];
+    const list = temp.length ? applyChanges(ordered, temp) : ordered;
+    const dayActs = acts.filter((a) => localDate(new Date(a.started_at).getTime()) === localDate(date.getTime()));
     const warmDone = (await getWarmupDone(user.id, localDate(date.getTime()), dayKey)) || [];
     const title = info.title || (list.length ? `Rutina del ${DAY_NAMES[selectedDay].toLowerCase()}` : 'Día libre');
     const dark = resolved() === 'oscuro';
@@ -74,18 +84,24 @@ export async function renderHoy(root, { user }) {
         const label = typeof w === 'string' ? w : w.label;
         return `<button type="button" class="warm-item" data-warm="${i}" aria-pressed="${done}"><span class="tick">${ICO.check}</span><span>${esc(label)}</span></button>`;
       }).join('')
-      : '<p class="muted small">Todavía no armaste la entrada en calor de este día. Vas a poder cargarla desde Editar rutina.</p>';
+      : `<p class="muted small">Todavía no armaste la entrada en calor de este día.</p><a class="link small" href="#/rutina?dia=${dayKey}">Armarla ahora</a>`;
 
-    const exercises = list.map((ex, i) => `
-      <li class="ex-row">
+    const exercises = list.map((ex, i) => {
+      const members = groupMembers(list, ex);
+      const first = ex.group && members[0] === ex;
+      const last = members[members.length - 1];
+      const head = first ? `<li class="group-head">${members.length === 2 ? 'Superserie' : `Circuito de ${members.length}`}, descanso al final ${fmtRest(last.restSec)}</li>` : '';
+      return `${head}
+      <li class="ex-row${ex.group ? ' in-group' : ''}">
         <span class="ex-n">${i + 1}</span>
         <div class="ex-info"><span class="ex-name">${esc(ex.name)}</span>
-          <span class="ex-meta">${ex.sets} × ${esc(ex.type === 'tiempo' ? `${ex.targetSec} s` : ex.scheme.replace(/\s*reps?$/i, ''))}, descanso ${fmtRest(ex.restSec)}</span></div>
+          <span class="ex-meta">${ex.sets} × ${esc(ex.type === 'tiempo' ? `${ex.targetSec} s` : ex.scheme.replace(/\s*reps?$/i, ''))}${ex.group && ex !== last ? ', sin descanso' : `, descanso ${fmtRest(ex.restSec)}`}</span></div>
         ${ordering
           ? `<div class="ex-move"><button type="button" class="icon-btn sm" data-move="${i}" data-dir="-1" aria-label="Subir ${esc(ex.name)}" ${i === 0 ? 'disabled' : ''}>${ICO.up}</button>
              <button type="button" class="icon-btn sm" data-move="${i}" data-dir="1" aria-label="Bajar ${esc(ex.name)}" ${i === list.length - 1 ? 'disabled' : ''}>${ICO.down}</button></div>`
-          : (ex.imageUrl || ex.youtubeUrl ? `<button type="button" class="icon-btn sm help" data-guide="${i}" aria-label="Cómo se hace ${esc(ex.name)}">${ICO.help}</button>` : '')}
-      </li>`).join('');
+          : `<button type="button" class="icon-btn sm help" data-guide="${i}" aria-label="Cómo se hace ${esc(ex.name)}">${ICO.help}</button>`}
+      </li>`;
+    }).join('');
 
     const activeCard = active ? `
       <section class="card pad live" role="status">
@@ -106,8 +122,13 @@ export async function renderHoy(root, { user }) {
       <nav class="week section" aria-label="Días de la semana">${days}</nav>
       <section class="section">
         <p class="muted">${DAY_NAMES[selectedDay]} ${date.getDate()} de ${MONTHS[date.getMonth()]}${isToday ? ', hoy' : ''}${routine.fromCache ? ' · sin conexión, rutina guardada en el celular' : ''}</p>
-        <div class="title-row"><h1 class="h1">${esc(title)}</h1><a class="link" href="${LEGACY_URL}">Editar rutina</a></div>
+        <div class="title-row"><h1 class="h1">${esc(title)}</h1><a class="link" href="#/rutina?dia=${dayKey}">Editar rutina</a></div>
       </section>
+      ${temp.length ? `<section class="section card pad temp-card" role="note">
+        <h2 class="h3">Cambios del coach solo para hoy</h2>
+        <ul class="list small">${temp.map((c) => `<li>${esc(describeChange(c))}</li>`).join('')}</ul>
+        <button type="button" class="btn btn-ghost" id="undo-temp">Deshacer los cambios de hoy</button>
+      </section>` : ''}
       ${list.length ? `
       <section class="section card pad warm">
         <div class="row-between"><h2 class="h2">Entrada en calor</h2>${info.warmup.length ? `<span class="muted small">${warmDone.filter(Boolean).length} de ${info.warmup.length} hechos</span>` : ''}</div>
@@ -126,8 +147,14 @@ export async function renderHoy(root, { user }) {
       </div>` : `
       <section class="section card pad">
         <p>No tenés ejercicios cargados para este día.</p>
-        <p class="muted small">Si hoy salís en bici o a correr, registralo desde Actividad.</p>
-      </section>`}`;
+        <a class="btn btn-outline btn-block" href="#/rutina?dia=${dayKey}">Armar la rutina de este día</a>
+        <p class="muted small">Si hoy jugás un partido, salís en bici o a correr, anotalo abajo.</p>
+      </section>`}
+      <section class="section">
+        <div class="row-between"><h2 class="h2">Otros entrenamientos</h2><button type="button" class="btn btn-pill" id="add-other">Anotar</button></div>
+        ${dayActs.length ? `<ul class="acts">${dayActs.map((a) => `<li class="act-row">${ACT_ICON[a.kind] || ''}<div class="grow"><span class="ex-name">${esc(activityTitle(a))}</span><span class="ex-meta">${esc(activityDetail(a))}</span></div></li>`).join('')}</ul>`
+          : '<p class="muted small">Partidos, fútbol, bici, trote o cualquier otra actividad de este día.</p>'}
+      </section>`;
 
     root.querySelector('#theme').addEventListener('click', () => { toggleTheme(); draw(); });
     root.querySelectorAll('[data-day]').forEach((b) => b.addEventListener('click', () => { selectedDay = Number(b.dataset.day); ordering = false; draw(); }));
@@ -147,25 +174,20 @@ export async function renderHoy(root, { user }) {
       await setDayOrder(user.id, dayKey, names);
       draw();
     }));
-    root.querySelectorAll('[data-guide]').forEach((b) => b.addEventListener('click', () => openGuide(list[Number(b.dataset.guide)])));
-    root.querySelector('#start')?.addEventListener('click', () => openStart({ user, dayKey, title, list }));
+    root.querySelectorAll('[data-guide]').forEach((b) => b.addEventListener('click', () => openGuide(list[Number(b.dataset.guide)], { userId: user.id })));
+    root.querySelector('#start')?.addEventListener('click', () => openStart({ user, dayKey, title, list, changes: temp }));
+    root.querySelector('#undo-temp')?.addEventListener('click', async () => { await setTempChanges(user.id, localDate(date.getTime()), dayKey, []); toast('Volviste a la rutina de siempre.'); draw(); });
+    root.querySelector('#add-other').addEventListener('click', async () => {
+      const routes = await loadRoutes(user.id);
+      openManual(user, routes, (row) => { acts.unshift(row); draw(); }, date);
+    });
   }
 
   await draw();
+  return () => { alive = false; };
 }
 
-// Guía rápida con la imagen o el video que ya tenía el ejercicio. El catálogo ilustrado llega en la parte 6.
-export function openGuide(ex) {
-  const yt = ex.youtubeUrl && /^[\w-]{6,}$/.test(ex.youtubeUrl) ? `https://www.youtube.com/watch?v=${ex.youtubeUrl}` : ex.youtubeUrl;
-  const sheet = openSheet(`
-    <h2 id="guide-title">${esc(ex.name)}</h2>
-    ${ex.imageUrl ? `<img class="guide-img" src="${esc(ex.imageUrl)}" alt="Cómo se hace ${esc(ex.name)}" loading="lazy">` : ''}
-    ${yt ? `<a class="btn btn-outline btn-block" href="${esc(yt)}" target="_blank" rel="noopener">Ver el video</a>` : ''}
-    <button type="button" class="btn btn-ghost" data-close>Cerrar</button>`, { labelledBy: 'guide-title' });
-  sheet.el.querySelector('[data-close]').addEventListener('click', sheet.close);
-}
-
-function openStart({ user, dayKey, title, list }) {
+function openStart({ user, dayKey, title, list, changes = [] }) {
   let mood = 1;
   const sheet = openSheet(`
     <h2 id="start-title">¿Cómo llegás hoy?</h2>
@@ -189,6 +211,7 @@ function openStart({ user, dayKey, title, list }) {
       userId: user.id, day: dayKey, title, mood: MOODS[mood],
       noteStart: el.querySelector('#start-note').value.trim(),
       plan: list.map((ex) => ({ ...ex })),
+      changes,
     });
     sheet.close();
     toast('Sesión empezada. ¡A entrenar!');

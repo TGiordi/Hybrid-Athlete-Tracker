@@ -47,6 +47,11 @@ export async function enqueue(op) {
   flush();
 }
 
+// ¿Quedan cambios sin subir en alguna de estas tablas?
+export async function hasPendingFor(tables) {
+  return (await queueAll()).some((o) => tables.includes(o.table));
+}
+
 export async function failedOps() {
   return (await queueAll()).filter((o) => o.status === 'failed');
 }
@@ -77,6 +82,7 @@ async function execute(op) {
   if (op.kind === 'delete') {
     let q = client.from(op.table).delete();
     for (const [col, val] of Object.entries(op.eq || {})) q = q.eq(col, val);
+    if (op.in) q = q.in(op.in.column, op.in.values);
     if (op.notIn && op.notIn.values.length) q = q.not(op.notIn.column, 'in', `(${op.notIn.values.join(',')})`);
     return q;
   }

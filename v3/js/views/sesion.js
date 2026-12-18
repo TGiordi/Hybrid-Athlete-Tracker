@@ -3,9 +3,10 @@ import { esc, toast } from '../ui.js';
 import { Timer, formatClock } from '../timer.js';
 import { playSound, unlockAudio } from '../sound.js';
 import { getActiveSession, saveExercise, setCurrent, setRestOverride } from '../session.js';
-import { loadHistory, saveRestPreference, fmtKg, fmtRest, setsSummary } from '../data.js';
+import { loadHistory, saveRestPreference, fmtKg, fmtRest, setsSummary, groupMembers } from '../data.js';
 import { openSheet } from './status.js';
-import { openGuide } from './hoy.js';
+import { openGuide } from './guia.js';
+import { openAdjust } from './coach.js';
 
 const REST_CHIPS = [45, 60, 90, 120, 180];
 const HELP = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M9.6 9.3a2.5 2.5 0 1 1 3.4 2.3c-.7.3-1 .8-1 1.5v.4M12 16.8v.2"></path></svg>';
@@ -66,6 +67,8 @@ export async function renderSesion(root, { user }) {
   let keepRest = false;
 
   const exOf = (name) => session.plan.find((p) => p.name === name);
+  // En una superserie el descanso es el del último ejercicio del grupo.
+  const restOwner = (e) => { const m = groupMembers(session.plan, e); return m[m.length - 1]; };
   const setsOf = (name) => session.exercises[name]?.sets || [];
 
   function current() {
@@ -80,7 +83,8 @@ export async function renderSesion(root, { user }) {
     if (done.length) { kg = done[done.length - 1].weight; reps = done[done.length - 1].reps; }
     else if (prev.length) { kg = prev[0].weight; reps = prev[0].reps; }
     else { kg = 0; reps = ex.repsHint || 10; }
-    restSec = session.restOverride?.[ex.name] ?? ex.restSec ?? 90;
+    const owner = restOwner(ex);
+    restSec = session.restOverride?.[owner.name] ?? owner.restSec ?? 90;
     keepRest = false;
   }
 
@@ -101,6 +105,16 @@ export async function renderSesion(root, { user }) {
     const pending = pendingOf(session).filter((p) => p.name !== ex.name);
     const finished = session.plan.filter((p) => p.name !== ex.name && setsOf(p.name).length >= p.sets);
     const timed = ex.type === 'tiempo';
+    const members = groupMembers(session.plan, ex);
+    const inGroup = members.length > 1;
+    const roundNow = inGroup ? Math.min(...members.map((m) => Math.min(setsOf(m.name).length, m.sets))) + 1 : 0;
+    const roundsTotal = inGroup ? Math.max(...members.map((m) => m.sets)) : 0;
+    const groupBanner = inGroup ? `
+      <div class="group-banner" role="note">
+        <strong>${members.length === 2 ? 'Superserie' : `Circuito de ${members.length}`}, vuelta ${Math.min(roundNow, roundsTotal)} de ${roundsTotal}</strong>
+        <span>${members.map((m) => (m === ex ? `<b>${esc(m.name)}</b>` : esc(m.name))).join(' → ')}</span>
+        <span class="muted small">Hacé una serie de cada uno y después descansá ${fmtRest(restSec)}.</span>
+      </div>` : '';
 
     const setRows = Array.from({ length: Math.max(ex.sets, done.length + (complete ? 0 : 1)) }, (_, i) => {
       const s = done[i];
@@ -146,7 +160,8 @@ export async function renderSesion(root, { user }) {
       <section class="section">
         <p class="muted">Ejercicio ${idx + 1} de ${session.plan.length}, objetivo ${ex.sets} × ${esc(timed ? `${ex.targetSec} s` : ex.scheme)}</p>
         <h1 class="h1">${esc(ex.name)}</h1>
-        ${ex.imageUrl || ex.youtubeUrl ? `<button type="button" class="link-btn" id="guide">${HELP}Cómo se hace</button>` : ''}
+        ${groupBanner}
+        <div class="link-row-inline"><button type="button" class="link-btn" id="guide">${HELP}Cómo se hace</button><button type="button" class="link-btn" id="coach-adj">Cambiar con el coach</button></div>
       </section>
       <section class="section card pad set-card" aria-label="Serie actual">
         <p class="set-title">${complete ? `Listo: ${done.length} de ${ex.sets} series` : `Serie ${setNow} de ${ex.sets}`}</p>
@@ -172,7 +187,7 @@ export async function renderSesion(root, { user }) {
         <div class="rest-chips" role="radiogroup" aria-label="Duración del descanso">
           ${REST_CHIPS.map((s) => `<button type="button" role="radio" class="chip" data-restchip="${s}" aria-checked="${s === restSec}">${fmtRest(s)}</button>`).join('')}
         </div>
-        ${ex.routineId ? `<button type="button" class="keep" id="keep" aria-pressed="${keepRest}"><span class="box">${CHECK}</span><span>Usar este descanso siempre en ${esc(ex.name)}</span></button>` : ''}
+        ${restOwner(ex).routineId ? `<button type="button" class="keep" id="keep" aria-pressed="${keepRest}"><span class="box">${CHECK}</span><span>Usar este descanso siempre en ${esc(inGroup ? (members.length === 2 ? 'esta superserie' : 'este circuito') : ex.name)}</span></button>` : ''}
       </aside>`;
 
     bind(ex, timed, complete);
@@ -184,7 +199,8 @@ export async function renderSesion(root, { user }) {
   // ---------- Eventos ----------
   function bind(ex, timed) {
     const $ = (s) => root.querySelector(s);
-    $('#guide')?.addEventListener('click', () => openGuide(ex));
+    $('#guide')?.addEventListener('click', () => openGuide(ex, { userId: user.id }));
+    $('#coach-adj')?.addEventListener('click', () => openAdjust(user));
 
     if (!timed) {
       const kgIn = $('#kg');
@@ -219,20 +235,21 @@ export async function renderSesion(root, { user }) {
     $('#rest-skip').addEventListener('click', () => rest.reset());
     root.querySelectorAll('[data-restchip]').forEach((b) => b.addEventListener('click', async () => {
       restSec = Number(b.dataset.restchip);
-      session = await setRestOverride(ex.name, restSec);
+      session = await setRestOverride(restOwner(ex).name, restSec);
       root.querySelectorAll('[data-restchip]').forEach((x) => x.setAttribute('aria-checked', String(Number(x.dataset.restchip) === restSec)));
       const ph = rest.state.phase;
       if (ph === 'running' || ph === 'paused') await rest.start(restSec * 1000);
       else await rest.setDuration(restSec * 1000);
-      if (keepRest) await saveRestPreference(user.id, ex.routineId, restSec);
+      if (keepRest) await saveRestPreference(user.id, restOwner(ex).routineId, restSec);
     }));
     $('#keep')?.addEventListener('click', async (e) => {
       keepRest = !keepRest;
       e.currentTarget.setAttribute('aria-pressed', String(keepRest));
       if (keepRest) {
-        await saveRestPreference(user.id, ex.routineId, restSec);
-        ex.restSec = restSec;
-        toast(`${ex.name}: descanso de ${fmtRest(restSec)} guardado en tu rutina.`);
+        const owner = restOwner(ex);
+        await saveRestPreference(user.id, owner.routineId, restSec);
+        owner.restSec = restSec;
+        toast(`${owner.name}: descanso de ${fmtRest(restSec)} guardado en tu rutina.`);
       }
     });
   }
@@ -257,7 +274,7 @@ export async function renderSesion(root, { user }) {
         if (n !== lastPrep) { lastPrep = n; prep.textContent = n; prep.classList.remove('pop'); void prep.offsetWidth; prep.classList.add('pop'); }
       } else lastPrep = null;
       time.textContent = formatClock(v.phase === 'idle' ? target * 1000 : v.remainingMs);
-      sub.textContent = ready ? 'Ponete en posición' : v.phase === 'paused' ? 'En pausa' : `objetivo ${target} s`;
+      sub.textContent = ready ? '' : v.phase === 'paused' ? 'En pausa' : `objetivo ${target} s`;
       main.textContent = { idle: 'Empezar', ready: 'Cancelar', running: 'Pausar', paused: 'Seguir', done: 'Empezar' }[v.phase];
       const secs = elapsedSecs(v);
       save.hidden = v.phase !== 'paused' || secs <= 0;
@@ -294,6 +311,37 @@ export async function renderSesion(root, { user }) {
     const sets = [...setsOf(ex.name), { n: setsOf(ex.name).length + 1, ...values }];
     session = await saveExercise(ex.name, { type: ex.type, sets });
     playSound('saved');
+    const members = groupMembers(session.plan, ex);
+
+    if (members.length > 1) {
+      // Superserie: pasa al siguiente del grupo que todavía no hizo esta vuelta, sin descanso.
+      const round = sets.length;
+      const i = members.indexOf(ex);
+      const order = [...members.slice(i + 1), ...members.slice(0, i)];
+      const next = order.find((m) => setsOf(m.name).length < round && setsOf(m.name).length < m.sets);
+      if (next) {
+        await rest.reset();
+        session = await setCurrent(next.name);
+        defaultsFor(next);
+        toast(`Sigue ${next.name}, sin descanso.`);
+        draw();
+        return;
+      }
+      // Terminó la vuelta: ahora sí, descanso.
+      await rest.start(restSec * 1000);
+      const again = members.find((m) => setsOf(m.name).length < m.sets);
+      const after = again || pendingOf(session)[0];
+      if (after) {
+        session = await setCurrent(after.name);
+        defaultsFor(after);
+        toast(again ? `Vuelta terminada. Descansá y seguí con ${after.name}.` : `Superserie lista. Sigue ${after.name}.`);
+      } else {
+        toast('Hiciste todos los ejercicios. Cuando quieras, terminá la sesión.');
+      }
+      draw();
+      return;
+    }
+
     await rest.start(restSec * 1000);
     if (sets.length >= ex.sets) {
       const next = pendingOf(session)[0];
@@ -353,10 +401,13 @@ export async function renderSesion(root, { user }) {
   };
   const clock = setInterval(tickElapsed, 1000);
 
+  const onChanged = async () => { session = await getActiveSession(); if (session) { defaultsFor(current()); draw(); } };
+  window.addEventListener('hat:session-changed', onChanged);
   draw();
   document.body.classList.add('focus-mode');
   return () => {
     clearInterval(clock);
+    window.removeEventListener('hat:session-changed', onChanged);
     restUi = null;
     workUi = null;
     document.body.classList.remove('focus-mode');

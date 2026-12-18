@@ -51,9 +51,17 @@ serve(async (req) => {
       const history = body.history.slice(-MAX_HISTORY);
       if (JSON.stringify(history).length > MAX_HISTORY_CHARS) throw new Error("La conversación es muy larga. Empezá una nueva.");
       geminiPayload = {
-        systemInstruction: { parts: [{ text: "Eres el 'Coach Inteligente' de la app HAT. Eres un experto en biomecánica. Responde de forma amigable, usa emojis, y aplica formato Markdown (usa ** para negritas y saltos de línea para separar párrafos)." }] },
+        systemInstruction: { parts: [{ text: `Eres el 'Coach Inteligente' de la app HAT. Eres un experto en biomecánica y entrenamiento. Respondé en español rioplatense (voseo), de forma amigable y concreta, con formato Markdown simple (** para negritas y saltos de línea entre párrafos). ${String(body.context ?? "").slice(0, 1500)}` }] },
         contents: history,
       };
+    } else if (body.action === "adjust") {
+      // Propone cambios concretos sobre la rutina del día. Devuelve JSON.
+      const request = String(body.request ?? "").trim().slice(0, MAX_PROMPT);
+      if (!request) throw new Error("Contame qué querés cambiar.");
+      const routine = JSON.stringify(body.routine ?? []).slice(0, 8000);
+      const context = String(body.context ?? "").slice(0, 1000);
+      const sysPrompt = `Sos el coach de la app HAT. Respondé en español rioplatense (voseo). El usuario tiene esta rutina para el día: ${routine}. Contexto: ${context}. Pedido del usuario: "${request}". Proponé solo los cambios necesarios. Devolvé ÚNICAMENTE un JSON con esta forma: {"summary": "explicación breve", "changes": [{"op": "replace" | "add" | "remove" | "modify", "target": "nombre exacto del ejercicio de la rutina (vacío si op es add)", "exercise": {"name": "Nombre", "sets": 3, "type": "carga" | "tiempo", "scheme": "10-12 reps", "targetSec": 45, "restSec": 90}, "reason": "por qué"}]}. Para remove no hace falta exercise. Máximo 6 cambios.`;
+      geminiPayload = { contents: [{ parts: [{ text: sysPrompt }] }], generationConfig: { responseMimeType: "application/json" } };
     } else {
       throw new Error("Acción desconocida.");
     }
