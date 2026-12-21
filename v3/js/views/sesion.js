@@ -1,5 +1,6 @@
 // Sesión en curso: series con kg y reps (o tiempo), descanso a la vista y orden libre de ejercicios.
-import { esc, toast } from '../ui.js';
+import { esc, toast, flash } from '../ui.js';
+import { tap } from '../native.js';
 import { Timer, formatClock } from '../timer.js';
 import { playSound, unlockAudio } from '../sound.js';
 import { getActiveSession, saveExercise, setCurrent, setRestOverride } from '../session.js';
@@ -30,7 +31,7 @@ export async function initSessionTimers() {
       if (v.phase !== 'running') cue.rest10 = false;
       if (restUi) restUi(v);
     },
-    onDone: () => { playSound('restEnd'); toast('Terminó el descanso. ¡Siguiente serie!'); },
+    onDone: (v) => { playSound('restEnd', v); toast('Terminó el descanso. ¡Siguiente serie!'); },
   });
   work = new Timer('serie', {
     mode: 'countdown', durationMs: 45000,
@@ -43,7 +44,7 @@ export async function initSessionTimers() {
       if (workUi) workUi(v);
     },
     onPhase: (phase, prev) => { if (phase === 'running' && prev === 'ready') playSound('go'); },
-    onDone: () => { playSound('restEnd'); if (workUi && workUi.done) workUi.done(); },
+    onDone: (v) => { playSound('restEnd', v); if (workUi && workUi.done) workUi.done(); },
   });
   await Promise.all([rest.restore(), work.restore()]);
 }
@@ -67,6 +68,7 @@ export async function renderSesion(root, { user }) {
   let reps = 0;
   let restSec = 90;
   let keepRest = false;
+  let justSaved = null; // la última serie guardada se resalta un momento
 
   const exOf = (name) => session.plan.find((p) => p.name === name);
   // En una superserie el descanso es el del último ejercicio del grupo.
@@ -123,7 +125,7 @@ export async function renderSesion(root, { user }) {
       const now = !s && i === done.length;
       const value = s ? (timed ? `${s.seconds} s` : `${fmtKg(s.weight)} kg × ${s.reps}`) : (now ? 'Ahora' : 'Pendiente');
       return s
-        ? `<li><button type="button" class="set-row done" data-edit="${i}" aria-label="Editar serie ${i + 1}: ${esc(value)}"><span>Serie ${i + 1}</span><span class="v">${esc(value)}</span></button></li>`
+        ? `<li><button type="button" class="set-row done${justSaved && justSaved.name === ex.name && justSaved.n === i + 1 ? ' just-saved' : ''}" data-edit="${i}" aria-label="Editar serie ${i + 1}: ${esc(value)}"><span>Serie ${i + 1}</span><span class="v">${esc(value)}</span></button></li>`
         : `<li><div class="set-row${now ? ' now' : ''}"><span>Serie ${i + 1}</span><span class="v">${value}</span></div></li>`;
     }).join('');
 
@@ -313,6 +315,10 @@ export async function renderSesion(root, { user }) {
     const sets = [...setsOf(ex.name), { n: setsOf(ex.name).length + 1, ...values }];
     session = await saveExercise(ex.name, { type: ex.type, sets });
     playSound('saved');
+    tap('HEAVY');
+    flash(`Serie ${sets.length} guardada`);
+    justSaved = { name: ex.name, n: sets.length };
+    setTimeout(() => { justSaved = null; }, 1500);
     const members = groupMembers(session.plan, ex);
 
     if (members.length > 1) {

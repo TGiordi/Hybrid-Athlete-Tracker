@@ -4,18 +4,32 @@ import { getActiveSession, recoveryInfo, finishSession, touchSession, discardSes
 import { esc, toast } from '../ui.js';
 
 // ---------- Hoja inferior genérica ----------
-export function openSheet(html, { labelledBy } = {}) {
+export function openSheet(html, { labelledBy, onClose } = {}) {
   const backdrop = document.createElement('div');
   backdrop.className = 'backdrop';
   backdrop.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" ${labelledBy ? `aria-labelledby="${labelledBy}"` : ''}><div class="grabber"></div>${html}</div>`;
   document.body.appendChild(backdrop);
-  const close = () => backdrop.remove();
+  let closed = false;
+  // Escape (o atrás en el celular) cierra solo la hoja de más arriba.
+  const onKey = (e) => {
+    if (e.key !== 'Escape') return;
+    const all = [...document.querySelectorAll('.backdrop')].filter((b) => b.getClientRects().length > 0);
+    if (all[all.length - 1] !== backdrop) return;
+    e.stopImmediatePropagation();
+    e.preventDefault();
+    close();
+  };
+  function close() {
+    if (closed) return;
+    closed = true;
+    backdrop.remove();
+    document.removeEventListener('keydown', onKey, true);
+    if (onClose) onClose();
+  }
   backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
-  document.addEventListener('keydown', function onKey(e) {
-    if (e.key === 'Escape') { close(); document.removeEventListener('keydown', onKey); }
-  });
-  const first = backdrop.querySelector('input, button');
-  if (first) setTimeout(() => first.focus(), 50);
+  document.addEventListener('keydown', onKey, true);
+  const first = backdrop.querySelector('input:not([type="hidden"]), button:not([data-close])');
+  if (first && !first.matches('input[type="date"], input[type="datetime-local"]')) setTimeout(() => first.focus({ preventScroll: true }), 50);
   return { el: backdrop, close };
 }
 

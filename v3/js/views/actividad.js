@@ -4,13 +4,14 @@ import {
   KINDS, SPORTS, INTENSITIES, loadActivities, loadRoutes, saveRoute, deleteRoute, addManualActivity,
   getOpenActivity, startActivity, averages, fmtKm, fmtKmh, fmtPace, fmtHms, estimate,
 } from '../activity.js';
+import { selectButton, pickOption } from './picker.js';
 import { openSheet } from './status.js';
 
 export const ICON = {
   bici: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="16.5" r="3.5"></circle><circle cx="18.5" cy="16.5" r="3.5"></circle><path d="M5.5 16.5L9.5 9.5L12 16.5H5.5"></path><path d="M9.5 9.5H16.2L12 16.5"></path><path d="M16.2 9.5L18.5 16.5"></path><path d="M16.2 9.5L15.6 7H18"></path><path d="M8 8H11"></path><path d="M9.5 9.5L9.1 8"></path></svg>',
-  trote: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="15" cy="4.2" r="1.9" fill="currentColor"></circle><path d="M14 7.5L11.6 13"></path><path d="M13.6 8.6L10.4 9.6L8.4 8.2"></path><path d="M13.6 8.6L16 11.2L18.6 10.4"></path><path d="M11.6 13L14.8 15.2L13.8 20.2"></path><path d="M11.6 13L9.6 16.6L5.8 17.6"></path></svg>',
+  trote: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="16" cy="4.3" r="1.75" fill="currentColor" stroke="none"></circle><path d="M14.8 7.4L11.4 12.4"></path><path d="M14.2 8.4L17 10.2L19.4 9.4"></path><path d="M14.2 8.4L11 8.6L8.7 11"></path><path d="M11.4 12.4L15 14.2L15.8 19.4"></path><path d="M11.4 12.4L9.2 16.4L5 17"></path></svg>',
   caminata: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="13" cy="4.2" r="1.9" fill="currentColor"></circle><path d="M12.5 7.5L11.5 13.5"></path><path d="M12.2 9L9.5 11L9 13.5"></path><path d="M12.2 9L14.5 11.5L16 11.5"></path><path d="M11.5 13.5L13.5 16.5L13.5 20.5"></path><path d="M11.5 13.5L10 17L8.5 20.5"></path></svg>',
-  deporte: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"></circle><path d="M12 7.5l3.5 2.5-1.3 4h-4.4l-1.3-4z"></path><path d="M12 3.5v4M15.5 10l4-1.3M14.2 14l2.4 3.5M9.8 14l-2.4 3.5M8.5 10l-4-1.3"></path></svg>',
+  deporte: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.8"></circle><g transform="rotate(0 12 12)"><path d="M12 12C12.3 8.6 10.9 5.7 8 4"></path><path d="M11.6 3.2C14.9 4.8 16.7 7.8 16.7 11.6"></path></g><g transform="rotate(120 12 12)"><path d="M12 12C12.3 8.6 10.9 5.7 8 4"></path><path d="M11.6 3.2C14.9 4.8 16.7 7.8 16.7 11.6"></path></g><g transform="rotate(240 12 12)"><path d="M12 12C12.3 8.6 10.9 5.7 8 4"></path><path d="M11.6 3.2C14.9 4.8 16.7 7.8 16.7 11.6"></path></g></svg>',
 };
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -154,11 +155,11 @@ export function openManual(user, routes, onSaved, onDate = null) {
       <label class="field">Nombre (opcional)<input class="input" id="m-title" placeholder="Ej.: Copa Roberto Micheli, fecha 2"></label>
     </div>
     <div class="man-route" hidden>
-      <label class="field">Trayecto
-        <select class="input" id="m-route"><option value="">Sin trayecto guardado</option>${routes.map((r) => `<option value="${r.id}" data-km="${r.distance_m / 1000}">${esc(r.name)} (${fmtKm(r.distance_m)})</option>`).join('')}</select></label>
+      <div class="field"><span>Trayecto</span>
+        ${selectButton('m-route', 'Sin trayecto guardado', 'Trayecto')}</div>
       <label class="field">Distancia en km<input class="input" id="m-km" type="number" inputmode="decimal" step="0.1" min="0"></label>
     </div>
-    <div class="two">
+    <div class="two date-dur">
       <label class="field">Cuándo empezó<input class="input" id="m-start" type="datetime-local" value="${toLocalInput(startDefault)}"></label>
       <label class="field">Duración (min)<input class="input" id="m-dur" type="number" inputmode="numeric" min="1" value="60"></label>
     </div>
@@ -183,7 +184,15 @@ export function openManual(user, routes, onSaved, onDate = null) {
     intensity = b.dataset.int;
     el.querySelectorAll('[data-int]').forEach((x) => x.setAttribute('aria-checked', String(x.dataset.int === intensity)));
   }));
-  $('#m-route').addEventListener('change', (e) => { const km = e.target.selectedOptions[0]?.dataset.km; if (km) $('#m-km').value = Number(km).toFixed(1); });
+  let routeId = '';
+  $('#m-route').addEventListener('click', async () => {
+    const v = await pickOption({ title: 'Trayecto', value: routeId, options: [{ value: '', label: 'Sin trayecto guardado' }, ...routes.map((r) => ({ value: r.id, label: r.name, meta: fmtKm(r.distance_m) }))] });
+    if (v == null) return;
+    routeId = v;
+    const r = routes.find((x) => x.id === v);
+    $('#m-route').querySelector('span').textContent = r ? `${r.name} (${fmtKm(r.distance_m)})` : 'Sin trayecto guardado';
+    if (r) $('#m-km').value = (r.distance_m / 1000).toFixed(1);
+  });
   $('[data-close]').addEventListener('click', sheet.close);
   $('[data-save]').addEventListener('click', async () => {
     const dur = parseInt($('#m-dur').value, 10);
@@ -193,10 +202,10 @@ export function openManual(user, routes, onSaved, onDate = null) {
     const custom = $('#m-title').value.trim();
     const row = await addManualActivity({
       userId: user.id, kind,
-      title: kind === 'deporte' ? (custom ? `${sport}: ${custom}` : sport) : (routes.find((r) => r.id === $('#m-route').value)?.name || ''),
+      title: kind === 'deporte' ? (custom ? `${sport}: ${custom}` : sport) : (routes.find((r) => r.id === routeId)?.name || ''),
       startedAt: start, durationMin: dur,
       distanceKm: kind === 'deporte' ? null : parseFloat(String($('#m-km').value).replace(',', '.')) || null,
-      routeId: kind === 'deporte' ? null : ($('#m-route').value || null),
+      routeId: kind === 'deporte' ? null : (routeId || null),
       intensity: kind === 'deporte' ? intensity : null,
       note: $('#m-note').value.trim(),
     });

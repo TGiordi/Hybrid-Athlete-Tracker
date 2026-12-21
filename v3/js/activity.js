@@ -10,7 +10,7 @@ export const KINDS = {
   caminata: { label: 'Caminata', verb: 'Salir a caminar' },
   deporte: { label: 'Deporte', verb: 'Anotar otro entrenamiento' },
 };
-export const SPORTS = ['Fútbol', 'Vóley', 'Partido de vóley (liga)', 'Básquet', 'Natación', 'Pádel', 'Tenis', 'Funcional', 'Otro'];
+export const SPORTS = ['Partido de voley', 'Voley', 'Partido de fútbol', 'Fútbol', 'Básquet', 'Natación', 'Pádel', 'Tenis', 'Funcional', 'Otro'];
 export const INTENSITIES = ['Suave', 'Media', 'Intensa'];
 export const ASK_AFTER_MS = 12 * 60 * 60 * 1000; // a las 12 h se pregunta si sigue el recorrido
 

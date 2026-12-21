@@ -23,7 +23,7 @@ export function periodRange(kind, custom = {}) {
   if (kind === 'semana') { const d = (today.getDay() + 6) % 7; return { from: new Date(today.getTime() - d * 864e5), to: end }; }
   if (kind === 'mes') return { from: new Date(now.getFullYear(), now.getMonth(), 1), to: end };
   if (kind === '3m') return { from: new Date(today.getTime() - 91 * 864e5), to: end };
-  if (kind === 'todo') return { from: new Date(2020, 0, 1), to: end };
+  if (kind === 'todo') return { from: custom.first ? new Date(`${custom.first}T00:00`) : new Date(2020, 0, 1), to: end };
   const from = custom.from ? new Date(`${custom.from}T00:00`) : new Date(today.getTime() - 30 * 864e5);
   const to = custom.to ? new Date(`${custom.to}T23:59:59`) : end;
   return { from, to };
@@ -51,6 +51,32 @@ export async function loadPeriod(userId, { from, to }) {
   }
 }
 
+// Fecha del primer registro del usuario (series, sesiones o actividades), AAAA-MM-DD.
+// Es el límite del calendario: antes de esa fecha no hay nada que mostrar.
+export async function firstRecordDate(userId) {
+  const key = `primer_registro_${userId}`;
+  try {
+    const [l, s, a] = await Promise.all([
+      supabase.from('workout_logs').select('log_date').eq('user_id', userId).order('log_date', { ascending: true }).limit(1),
+      supabase.from('workout_sessions').select('session_date').eq('user_id', userId).order('session_date', { ascending: true }).limit(1),
+      supabase.from('activities').select('started_at').eq('user_id', userId).order('started_at', { ascending: true }).limit(1),
+    ]);
+    const dates = [l.data?.[0]?.log_date, s.data?.[0]?.session_date, a.data?.[0]?.started_at && localDate(new Date(a.data[0].started_at).getTime())].filter(Boolean).sort();
+    const first = dates[0] || localDate(Date.now());
+    await kvSet(key, first);
+    return first;
+  } catch {
+    return (await kvGet(key)) || null;
+  }
+}
+
+// Minutos y segundos para mostrar el tiempo de un ejercicio.
+export function fmtExTime(sec) {
+  if (!sec) return '';
+  const m = Math.round(sec / 60);
+  return m >= 1 ? `${m} min` : `${sec} s`;
+}
+
 // Agrupa las series por ejercicio y fecha.
 export function byExercise(logs) {
   const map = new Map();
@@ -58,9 +84,10 @@ export function byExercise(logs) {
     if (!map.has(l.exercise_name)) map.set(l.exercise_name, { name: l.exercise_name, type: l.exercise_type === 'tiempo' ? 'tiempo' : 'carga', days: new Map() });
     const ex = map.get(l.exercise_name);
     if (!ex.days.has(l.log_date)) ex.days.set(l.log_date, []);
-    ex.days.get(l.log_date).push({ n: l.set_number, weight: Number(l.weight) || 0, reps: l.reps || 0, seconds: l.time_seconds || 0 });
+    ex.days.get(l.log_date).push({ n: l.set_number, weight: Number(l.weight) || 0, reps: l.reps || 0, seconds: l.time_seconds || 0, dur: l.exercise_duration || 0 });
   }
-  return [...map.values()].map((ex) => ({ ...ex, days: [...ex.days.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([date, sets]) => ({ date, sets: sets.sort((a, b) => a.n - b.n) })) }))
+  // dur: segundos desde que empezó el ejercicio hasta la última serie (lo guarda la sesión).
+  return [...map.values()].map((ex) => ({ ...ex, days: [...ex.days.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([date, sets]) => ({ date, sets: sets.sort((a, b) => a.n - b.n), dur: Math.max(0, ...sets.map((x) => x.dur)) })) }))
     .sort((a, b) => b.days.length - a.days.length || a.name.localeCompare(b.name));
 }
 
@@ -116,6 +143,9 @@ const niceStep = (max, ticks = 4) => {
 const fmtNum = (v) => (Math.round(v * 10) / 10).toLocaleString('es-AR');
 const shortDate = (s) => { const [, m, d] = s.split('-'); return `${Number(d)}/${Number(m)}`; };
 
+const tipAttr = (t) => ` data-tip="${String(t).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')}"`;
+
+// points: [{ x: 'AAAA-MM-DD', y, tip? }]. Al tocar un punto se ve su valor (bindChartTips).
 export function lineChart(points, { unit = 'kg', w = 340, h = 200 } = {}) {
   if (!points.length) return '';
   const L = 44; const R = 10; const T = 24; const B = 30;
@@ -131,10 +161,13 @@ export function lineChart(points, { unit = 'kg', w = 340, h = 200 } = {}) {
   const every = Math.ceil(points.length / 5);
   const labels = points.map((p, i) => (i % every === 0 || i === points.length - 1 ? `<text x="${x(i)}" y="${h - 10}" text-anchor="middle" class="axis">${shortDate(p.x)}</text>` : '')).join('');
   const d = points.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(p.y).toFixed(1)}`).join(' ');
-  const dots = points.map((p, i) => `<circle cx="${x(i)}" cy="${y(p.y)}" r="3.5" class="dot"><title>${shortDate(p.x)}: ${fmtNum(p.y)} ${unit}</title></circle>`).join('');
-  return `<svg class="chart" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="Gráfico de evolución en ${unit}">${grid}<text x="${L - 6}" y="12" text-anchor="end" class="axis">${unit}</text>${labels}<path d="${d}" class="line"/>${dots}</svg>`;
+  const colW = points.length > 1 ? (w - L - R) / (points.length - 1) : w - L - R;
+  const dots = points.map((p, i) => `<circle cx="${x(i)}" cy="${y(p.y)}" r="3.5" class="dot" data-i="${i}"></circle>`).join('');
+  const hits = points.map((p, i) => `<rect class="hit" x="${(x(i) - colW / 2).toFixed(1)}" y="${T}" width="${Math.max(colW, 14).toFixed(1)}" height="${h - T - B}" data-i="${i}" data-cx="${x(i).toFixed(1)}" data-cy="${y(p.y).toFixed(1)}"${tipAttr(p.tip || `${shortDate(p.x)}: ${fmtNum(p.y)} ${unit}`)}></rect>`).join('');
+  return `<div class="chart-wrap"><svg class="chart" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="Gráfico de evolución en ${unit}. Tocá un punto para ver el valor.">${grid}<text x="${L - 6}" y="12" text-anchor="end" class="axis">${unit}</text>${labels}<path d="${d}" class="line"/>${dots}${hits}</svg></div>`;
 }
 
+// bars: [{ label: 'AAAA-MM-DD', value | series..., tip? }]
 export function barChart(bars, { unit = 'kg', w = 340, h = 200, series = null } = {}) {
   if (!bars.length) return '';
   const L = 48; const R = 8; const T = 24; const B = 30;
@@ -143,6 +176,7 @@ export function barChart(bars, { unit = 'kg', w = 340, h = 200, series = null } 
   const step = niceStep(Math.max(...totals) || 1);
   const hi = Math.ceil(Math.max(...totals) / step) * step || step;
   const bw = Math.min(28, ((w - L - R) / bars.length) * 0.7);
+  const colW = (w - L - R) / bars.length;
   const x = (i) => L + ((i + 0.5) * (w - L - R)) / bars.length;
   const y = (v) => T + (h - T - B) * (1 - v / hi);
   let grid = '';
@@ -153,11 +187,43 @@ export function barChart(bars, { unit = 'kg', w = 340, h = 200, series = null } 
     return keys.map((k, si) => {
       const v = b[k] || 0;
       if (!v) return '';
-      const r = `<rect x="${(x(i) - bw / 2).toFixed(1)}" y="${y(acc + v).toFixed(1)}" width="${bw.toFixed(1)}" height="${(y(acc) - y(acc + v)).toFixed(1)}" rx="3" class="bar s${si}"><title>${shortDate(b.label)}: ${fmtNum(v)} ${unit}</title></rect>`;
+      const r = `<rect x="${(x(i) - bw / 2).toFixed(1)}" y="${y(acc + v).toFixed(1)}" width="${bw.toFixed(1)}" height="${(y(acc) - y(acc + v)).toFixed(1)}" rx="3" class="bar s${si}" data-i="${i}"></rect>`;
       acc += v;
       return r;
     }).join('');
   }).join('');
+  const hits = bars.map((b, i) => `<rect class="hit" x="${(x(i) - colW / 2).toFixed(1)}" y="${T}" width="${colW.toFixed(1)}" height="${h - T - B}" data-i="${i}" data-cx="${x(i).toFixed(1)}" data-cy="${y(totals[i]).toFixed(1)}"${tipAttr(b.tip || `${shortDate(b.label)}: ${fmtNum(totals[i])} ${unit}`)}></rect>`).join('');
   const labels = bars.map((b, i) => (i % every === 0 || i === bars.length - 1 ? `<text x="${x(i)}" y="${h - 10}" text-anchor="middle" class="axis">${shortDate(b.label)}</text>` : '')).join('');
-  return `<svg class="chart" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="Gráfico de barras en ${unit}">${grid}<text x="${L - 6}" y="12" text-anchor="end" class="axis">${unit}</text>${rects}${labels}</svg>`;
+  return `<div class="chart-wrap"><svg class="chart" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="Gráfico de barras en ${unit}. Tocá una barra para ver el valor.">${grid}<text x="${L - 6}" y="12" text-anchor="end" class="axis">${unit}</text>${rects}${labels}${hits}</svg></div>`;
+}
+
+// Muestra el valor del punto o la barra tocada. Se llama una vez por pantalla.
+export function bindChartTips(root) {
+  const hide = () => {
+    root.querySelectorAll('.chart-tip').forEach((t) => t.remove());
+    root.querySelectorAll('.chart .sel').forEach((e) => e.classList.remove('sel'));
+  };
+  root.addEventListener('click', (e) => {
+    const hit = e.target.closest('.chart .hit');
+    if (!hit) { if (!e.target.closest('.chart-tip')) hide(); return; }
+    const wrap = hit.closest('.chart-wrap');
+    const svg = wrap.querySelector('svg');
+    const already = hit.classList.contains('sel');
+    hide();
+    if (already) return;
+    hit.classList.add('sel');
+    svg.querySelectorAll(`[data-i="${hit.dataset.i}"]:not(.hit)`).forEach((el) => el.classList.add('sel'));
+    const vb = svg.viewBox.baseVal;
+    const box = svg.getBoundingClientRect();
+    const sx = box.width / vb.width; const sy = box.height / vb.height;
+    const tip = document.createElement('div');
+    tip.className = 'chart-tip';
+    tip.setAttribute('role', 'status');
+    tip.textContent = hit.dataset.tip;
+    wrap.appendChild(tip);
+    const cx = Number(hit.dataset.cx) * sx; const cy = Number(hit.dataset.cy) * sy;
+    const half = tip.offsetWidth / 2;
+    tip.style.left = `${Math.min(Math.max(cx, half + 2), box.width - half - 2)}px`;
+    tip.style.top = `${Math.max(cy - 10, 0)}px`;
+  });
 }

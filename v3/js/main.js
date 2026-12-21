@@ -1,6 +1,6 @@
 // HAT v3 · punto de entrada.
 import { supabase } from './config.js';
-import { applyTheme } from './theme.js';
+import { applyTheme, resolved } from './theme.js';
 import { initLanding, startTypewriter, openAuth } from './landing.js';
 import { renderHerramientas } from './views/herramientas.js';
 import { renderRutina } from './views/rutina.js';
@@ -21,10 +21,12 @@ import { syncTracking } from './gps.js';
 import { fmtDuration } from './data.js';
 import { toast } from './ui.js';
 import './install.js';
-import { initNative } from './native.js';
+import { initNative, noteNavigation, hasLeaveGuard, canLeave, setBarsTheme } from './native.js';
 
 applyTheme();
 initNative();
+setBarsTheme(resolved());
+document.addEventListener('hat:theme', (e) => setBarsTheme(e.detail.theme));
 
 const ROUTES = {
   hoy: renderHoy,
@@ -45,6 +47,7 @@ const TAB_OF = { cronometro: 'herramientas', sesion: 'hoy', fin: 'hoy', rutina: 
 let currentUser = null;
 let cleanup = null;   // lo que deja la pantalla anterior (intervalos, etc.)
 let renderSeq = 0;
+let shownHash = '';  // la dirección de la pantalla que está a la vista
 
 function currentRoute() {
   const name = (location.hash.match(/^#\/([\w-]+)/) || [])[1];
@@ -62,6 +65,8 @@ async function render() {
     if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   });
+  shownHash = location.hash;
+  noteNavigation(location.hash);
   const root = document.getElementById('view');
   window.scrollTo(0, 0);
   try {
@@ -116,7 +121,18 @@ async function autoClose() {
   if (['sesion', 'fin'].includes(currentRoute())) location.hash = '#/hoy';
 }
 
-window.addEventListener('hashchange', render);
+// Si la pantalla actual tiene cambios sin guardar, se pregunta antes de salir (pestañas, atrás, enlaces).
+window.addEventListener('hashchange', async (e) => {
+  if (hasLeaveGuard()) {
+    const target = location.hash;
+    let prev = shownHash;
+    try { prev = new URL(e.oldURL).hash || shownHash; } catch { /* sin dirección anterior */ }
+    history.replaceState(null, '', prev || '#/hoy'); // se queda mientras decide
+    if (!(await canLeave())) return;
+    history.replaceState(null, '', target);
+  }
+  render();
+});
 
 initLanding();
 

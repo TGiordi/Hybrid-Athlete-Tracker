@@ -187,7 +187,7 @@ export function openGenerate(user, onCredits) {
   const sheet = openSheet(`
     <h2 id="gen-title">Armar una rutina nueva</h2>
     <label class="field">Contale al coach qué buscás
-      <textarea class="input textarea" id="gen-req" rows="4" placeholder="Ej.: pretemporada de vóley, 4 días de gimnasio (2 de piernas y 2 de tren superior), cuidar las rodillas"></textarea></label>
+      <textarea class="input textarea" id="gen-req" rows="4" placeholder="Ej.: pretemporada de voley, 4 días de gimnasio (2 de piernas y 2 de tren superior), cuidar las rodillas"></textarea></label>
     <button type="button" class="btn btn-primary btn-block" data-ask>Armar rutina (1 crédito)</button>
     <div class="gen-result"></div>`, { labelledBy: 'gen-title' });
   const el = sheet.el;

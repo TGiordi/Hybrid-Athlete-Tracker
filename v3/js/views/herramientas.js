@@ -3,6 +3,7 @@ import { supabase, LEGACY_URL } from '../config.js';
 import { esc, CHEV, toast } from '../ui.js';
 import { getThemeSetting, setThemeSetting } from '../theme.js';
 import { canInstall, promptInstall } from '../install.js';
+import { scheduleAlarm } from '../native.js';
 import { soundSettings, setSoundSettings, playSound, unlockAudio } from '../sound.js';
 import { enqueue } from '../sync.js';
 import { loadRoutine, saveRoutineDay, DAY_KEYS, newId, normDay, parseTarget } from '../data.js';
@@ -71,7 +72,10 @@ export async function renderHerramientas(root, { user }) {
         <button type="button" class="btn btn-pill" data-test="restEnd">Fin del descanso</button>
         <button type="button" class="btn btn-pill" data-test="record">Récord</button>
       </div>
-      <p class="muted small">${native ? 'En la app de Android el fin del descanso también avisa con una notificación, aunque el celular esté bloqueado.' : 'En el navegador, con el celular bloqueado puede no sonar. En la app de Android avisa con una notificación.'}</p>
+      ${native ? `<p class="muted small">El fin del descanso suena como una notificación de HAT: baja la música mientras suena y vibra aunque el celular esté en silencio o bloqueado. El volumen es el de notificaciones del celular.</p>
+      <button type="button" class="btn btn-outline btn-block" id="test-alarm">Probar el aviso en 5 segundos</button>
+      <p class="muted small">Tocalo y bloqueá el celular para ver cómo te va a avisar en el gimnasio.</p>`
+        : '<p class="muted small">En el navegador, con el celular bloqueado puede no sonar. En la app de Android avisa con una notificación.</p>'}
     </section>
 
     <section class="section">
@@ -112,6 +116,10 @@ export async function renderHerramientas(root, { user }) {
     unlockAudio();
     playSound('restEnd');
   }));
+  root.querySelector('#test-alarm')?.addEventListener('click', async () => {
+    const ok = await scheduleAlarm(199, Date.now() + 5000, 'Terminó el descanso', 'Así te avisa HAT en el gimnasio.');
+    toast(ok ? 'Listo: bloqueá el celular y esperá 5 segundos.' : 'HAT no tiene permiso para mostrar avisos. Activalo en Ajustes › Apps › HAT › Notificaciones.');
+  });
   root.querySelector('#vol').addEventListener('change', (e) => { setSoundSettings({ level: Number(e.target.value) }); unlockAudio(); playSound('tick'); });
   root.querySelectorAll('[data-test]').forEach((b) => b.addEventListener('click', () => { unlockAudio(); playSound(b.dataset.test); }));
 

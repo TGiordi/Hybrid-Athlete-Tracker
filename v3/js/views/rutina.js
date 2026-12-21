@@ -4,6 +4,8 @@ import { esc, toast } from '../ui.js';
 import { DAY_KEYS, DAY_NAMES, DAY_SHORT, dayIndex, loadRoutine, saveRoutineDay, fmtRest, newId } from '../data.js';
 import { loadCatalog, findFor, byId } from '../catalog.js';
 import { pickFromCatalog } from './guia.js';
+import { openSheet } from './status.js';
+import { setLeaveGuard } from '../native.js';
 
 const ICO = {
   back: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg>',
@@ -57,7 +59,36 @@ export async function renderRutina(root, { user }) {
     history.replaceState(null, '', `#/rutina?dia=${d}`);
   }
 
-  async function save({ quiet = false, redraw = true } = {}) {
+  // Cambios sin guardar: se pregunta qué hacer antes de salir o de cambiar de día.
+  function askUnsaved() {
+    return new Promise((resolve) => {
+      let answer = 'stay';
+      const sheet = openSheet(`
+        <h2 id="un-title">Tenés cambios sin guardar</h2>
+        <p>Cambiaste la rutina del ${DAY_NAMES[DAY_KEYS.indexOf(day)].toLowerCase()}. ¿Qué hacés con esos cambios?</p>
+        <button type="button" class="btn btn-primary btn-block" data-a="save">Guardar cambios</button>
+        <button type="button" class="btn btn-outline btn-block" data-a="discard">Descartar cambios</button>
+        <button type="button" class="btn btn-ghost btn-block" data-a="stay">Seguir editando</button>`, { labelledBy: 'un-title', onClose: () => resolve(answer) });
+      sheet.el.addEventListener('click', (e) => {
+        const a = e.target.closest('[data-a]')?.dataset.a;
+        if (!a) return;
+        answer = a;
+        sheet.close();
+      });
+    });
+  }
+
+  // Devuelve true si se puede seguir (guardó o descartó).
+  async function resolveUnsaved() {
+    if (!dirty) return true;
+    const a = await askUnsaved();
+    if (a === 'stay') return false;
+    if (a === 'save') await save({ quiet: false, redraw: false, leave: false });
+    else dirty = false;
+    return true;
+  }
+
+  async function save({ quiet = false, redraw = true, leave = true } = {}) {
     const clean = state.exercises.filter((e) => e.name.trim());
     await saveRoutineDay(user.id, day, { title: state.title.trim(), warmup: state.warmup.map((w) => w.trim()).filter(Boolean), exercises: clean, removedIds: state.removedIds });
     routine.byDay[day] = clean.map((e, i) => ({ ...e, order: i }));
@@ -65,6 +96,7 @@ export async function renderRutina(root, { user }) {
     state.removedIds = [];
     dirty = false;
     if (!quiet) toast(`Rutina del ${DAY_NAMES[DAY_KEYS.indexOf(day)].toLowerCase()} guardada.`);
+    if (leave) { location.hash = '#/hoy'; return; } // al guardar se vuelve a Hoy
     if (redraw) draw();
   }
 
@@ -155,7 +187,6 @@ export async function renderRutina(root, { user }) {
       </section>
       <div class="sticky-cta">
         <button type="button" class="btn btn-primary btn-block" id="save" ${dirty ? '' : 'disabled'}>Guardar cambios</button>
-        <p class="muted small center">Se guarda en el celular y se sube cuando hay conexión.</p>
       </div>`;
     bind();
   }
@@ -164,7 +195,7 @@ export async function renderRutina(root, { user }) {
     const $ = (s) => root.querySelector(s);
     root.querySelectorAll('[data-day]').forEach((b) => b.addEventListener('click', async () => {
       if (b.dataset.day === day) return;
-      if (dirty) await save({ quiet: true, redraw: false });
+      if (!(await resolveUnsaved())) return;
       load(b.dataset.day);
       draw();
     }));
@@ -250,6 +281,11 @@ export async function renderRutina(root, { user }) {
 
   load(day);
   await draw();
-  // Al salir de la pantalla, lo que quedó sin guardar se guarda solo.
-  return () => { if (dirty) save({ quiet: true, redraw: false }).then(() => toast('Cambios de la rutina guardados.')); };
+  // Atrás, Escape, la flecha o una pestaña: si hay cambios, se pregunta antes de salir.
+  const offGuard = setLeaveGuard(resolveUnsaved);
+  return () => {
+    offGuard();
+    // Si la app salió sola de esta pantalla (por ejemplo, al cerrar sesión), lo pendiente no se pierde.
+    if (dirty) save({ quiet: true, redraw: false, leave: false });
+  };
 }

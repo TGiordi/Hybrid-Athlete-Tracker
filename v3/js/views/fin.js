@@ -25,19 +25,27 @@ export async function renderFin(root, { user }) {
   let totalSets = 0;
   let volume = 0;
   const records = [];
+  // Tiempo en cada ejercicio: desde que lo empezaste hasta la última serie.
+  const exTime = (name) => {
+    const st = session.exStart?.[name];
+    const end = session.exercises[name]?.savedAt;
+    if (!st || !end || end <= st) return '';
+    const m = Math.round((end - st) / 60000);
+    return m >= 1 ? `, ${m} min` : `, ${Math.round((end - st) / 1000)} s`;
+  };
   const rows = done.map((p) => {
     const { type, sets } = session.exercises[p.name];
     totalSets += sets.length;
     if (type === 'tiempo') {
       const best = Math.max(...sets.map((s) => s.seconds));
       if (history[p.name]?.date && best > (history[p.name].bestSeconds || 0)) records.push(`${p.name} ${best} s`);
-      return { name: p.name, detail: `${sets.length} ${sets.length === 1 ? 'serie' : 'series'}, ${sets.map((s) => s.seconds).join('-')} s` };
+      return { name: p.name, detail: `${sets.length} ${sets.length === 1 ? 'serie' : 'series'}, ${sets.map((s) => s.seconds).join('-')} s${exTime(p.name)}` };
     }
     volume += sets.reduce((acc, s) => acc + s.weight * s.reps, 0);
     const top = sets.reduce((a, s) => (s.weight > a.weight || (s.weight === a.weight && s.reps > a.reps) ? s : a), sets[0]);
     if (history[p.name]?.date && top.weight > (history[p.name].bestWeight || 0)) records.push(`${p.name} ${fmtKg(top.weight)} kg × ${top.reps}`);
     const kgs = [...new Set(sets.map((s) => s.weight))];
-    return { name: p.name, detail: `${sets.length} ${sets.length === 1 ? 'serie' : 'series'}, ${kgs.length > 1 ? `hasta ${fmtKg(Math.max(...kgs))}` : fmtKg(kgs[0])} kg` };
+    return { name: p.name, detail: `${sets.length} ${sets.length === 1 ? 'serie' : 'series'}, ${kgs.length > 1 ? `hasta ${fmtKg(Math.max(...kgs))}` : fmtKg(kgs[0])} kg${exTime(p.name)}` };
   });
   const dayIdx = DAY_KEYS.indexOf(session.day);
   const dayLabel = `${DAY_NAMES[(start.getDay() + 6) % 7]} ${start.getDate()} de ${MONTHS[start.getMonth()]}${session.title ? `, ${session.title}` : (dayIdx >= 0 ? '' : '')}`;

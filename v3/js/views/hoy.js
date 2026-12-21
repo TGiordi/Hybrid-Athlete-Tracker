@@ -145,9 +145,13 @@ export async function renderHoy(root, { user }) {
       <div class="sticky-cta">
         <button type="button" class="btn btn-primary btn-block" id="start" ${active ? 'disabled' : ''}>${active ? 'Ya hay una sesión en curso' : 'Empezar sesión'}</button>
       </div>` : `
+      ${info.warmup.length ? `<section class="section card pad warm">
+        <div class="row-between"><h2 class="h2">Qué toca</h2><span class="muted small">${warmDone.filter(Boolean).length} de ${info.warmup.length} hechos</span></div>
+        ${warm}
+      </section>` : ''}
       <section class="section card pad">
-        <p>No tenés ejercicios cargados para este día.</p>
-        <a class="btn btn-outline btn-block" href="#/rutina?dia=${dayKey}">Armar la rutina de este día</a>
+        <p>${info.title ? 'Este día no tiene ejercicios de gimnasio.' : 'No tenés ejercicios cargados para este día.'}</p>
+        <a class="btn btn-outline btn-block" href="#/rutina?dia=${dayKey}">${info.title ? 'Agregar ejercicios' : 'Armar la rutina de este día'}</a>
         <p class="muted small">Si hoy jugás un partido, salís en bici o a correr, anotalo abajo.</p>
       </section>`}
       <section class="section">

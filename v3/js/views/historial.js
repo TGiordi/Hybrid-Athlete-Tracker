@@ -1,4 +1,5 @@
 // Historial de recorridos y otros entrenamientos, por mes, con edición.
+import { selectButton, pickOption } from './picker.js';
 import { esc, toast } from '../ui.js';
 import { loadActivities, updateActivity, deleteActivity, fmtKm, fmtKmh, fmtPace, fmtHms } from '../activity.js';
 import { MONTHS } from '../data.js';
@@ -32,7 +33,7 @@ export async function renderHistorial(root, { user }) {
         <h1 class="h1 grow">Historial</h1>
       </header>
       <div class="segmented scroll" role="tablist" aria-label="Tipo">${FILTERS.map(([k, l]) => `<button type="button" role="tab" data-f="${k}" aria-selected="${k === filter}">${l}</button>`).join('')}</div>
-      <label class="field section">Período<select class="input" id="period">${PERIODS.map(([k, l]) => `<option value="${k}" ${k === period ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <div class="field section"><span>Período</span>${selectButton('period', PERIODS.find(([k]) => k === period)?.[1] || '', 'Período')}</div>
       ${months.map((m) => {
         const km = m.items.reduce((s, r) => s + (Number(r.distance_m) || 0), 0);
         const secs = m.items.reduce((s, r) => s + (r.duration_seconds || 0), 0);
@@ -64,7 +65,10 @@ export async function renderHistorial(root, { user }) {
 
   function bind() {
     root.querySelectorAll('[data-f]').forEach((b) => b.addEventListener('click', () => { filter = b.dataset.f; draw(); }));
-    root.querySelector('#period').addEventListener('change', (e) => { period = e.target.value; draw(); });
+    root.querySelector('#period').addEventListener('click', async () => {
+      const v = await pickOption({ title: 'Período', options: PERIODS.map(([k, l]) => ({ value: k, label: l })), value: period });
+      if (v != null && v !== period) { period = v; draw(); }
+    });
     root.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => { editing = b.dataset.edit; draw(); }));
     const km = root.querySelector('#e-km');
     if (km) km.addEventListener('input', () => {

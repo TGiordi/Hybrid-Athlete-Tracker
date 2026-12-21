@@ -6,7 +6,7 @@
 // y un temporizador terminado o reiniciado nunca reaparece con un tiempo viejo.
 
 import { kvGet, kvSet } from './store.js';
-import { isNative, scheduleAlarm, cancelAlarm, prepareAlarms, keepAwake } from './native.js';
+import { isNative, scheduleAlarm, cancelAlarm, prepareAlarms, keepAwake, vibrate } from './native.js';
 
 export const GET_READY_MS = 3000;      // 3 segundos para ponerte en posición
 const DONE_VISIBLE_MS = 60 * 1000;     // un "terminado" se muestra hasta 1 minuto después
@@ -136,7 +136,10 @@ export class Timer {
     const at = ['ready', 'running'].includes(this.state.phase) ? this.state.endsAt : null;
     if (at === this.alarmAt) return;
     this.alarmAt = at;
-    if (at) { prepareAlarms(); scheduleAlarm(this.notify.id, at, this.notify.title, this.notify.body); } else cancelAlarm(this.notify.id);
+    if (at) {
+      prepareAlarms();
+      scheduleAlarm(this.notify.id, at, this.notify.title, this.notify.body).then((ok) => { if (this.alarmAt === at) this.alarmOk = ok; });
+    } else { this.alarmOk = false; cancelAlarm(this.notify.id); }
   }
 
   start(durationMs) { return this.apply(start(this.state, Date.now(), durationMs, this.readyMs)); }
@@ -163,15 +166,16 @@ export class Timer {
       if (!['ready', 'running'].includes(normalized.phase)) { clearInterval(this.interval); this.interval = null; this.syncWakeLock(); }
     }
     const v = view(this.state, now);
-    // Si la app está a la vista al terminar, avisa ella sola: se cancela el aviso del sistema para que no suene dos veces.
-    if (this.alarmAt > 0 && v.phase === 'running' && v.remainingMs < 1500 && document.visibilityState === 'visible') { cancelAlarm(this.notify.id); this.alarmAt = -1; }
     if (v.phase !== this.lastPhase) {
       const previous = this.lastPhase;
       this.lastPhase = v.phase;
       this.onPhase(v.phase, previous);
       if (v.phase === 'done' && (previous === 'running' || previous === 'ready')) {
-        if (navigator.vibrate) navigator.vibrate([250, 120, 250, 120, 400]);
-        this.onDone(v);
+        // En la app de Android avisa el sistema (sonido de HAT, baja la música y vibra aunque esté en silencio).
+        // Si no hay permiso de avisos o es el navegador, avisa la app.
+        const systemAlert = isNative() && this.alarmOk;
+        if (!systemAlert) vibrate([250, 120, 250, 120, 400]);
+        this.onDone({ ...v, systemAlert });
       }
     }
     this.onTick(v);

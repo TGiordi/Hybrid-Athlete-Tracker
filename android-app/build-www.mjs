@@ -12,13 +12,15 @@ const WEB = 'https://tgiordi.github.io/Hybrid-Athlete-Tracker/';
 rmSync(www, { recursive: true, force: true });
 cpSync(join(root, 'v3'), www, { recursive: true });
 mkdirSync(join(www, 'vendor'), { recursive: true });
-for (const f of ['supabase-js-2.120.1.umd.js', 'html2pdf-0.10.1.bundle.min.js']) {
+for (const f of ['supabase-js-2.120.1.umd.js', 'jspdf-4.2.1.umd.min.js']) {
   cpSync(join(root, 'vendor', f), join(www, 'vendor', f));
 }
+// Núcleo de Capacitor: registra los plugins nativos (avisos, vibración, atrás, GPS). Sin esto no responde ninguno.
+cpSync(join(here, 'node_modules', '@capacitor', 'core', 'dist', 'capacitor.js'), join(www, 'vendor', 'capacitor.js'));
 rmSync(join(www, 'sw.js'), { force: true });
 
 const edits = [
-  ['index.html', [['../vendor/', './vendor/'], ['../index.html', `${WEB}index.html`]]],
+  ['index.html', [['../vendor/', './vendor/'], ['../index.html', `${WEB}index.html`], ['<script src="./vendor/supabase', '<script src="./vendor/capacitor.js"></script>\n  <script src="./vendor/supabase']]],
   ['js/report.js', [["'../../vendor/", "'../vendor/"]]],
   ['js/config.js', [["'../index.html'", `'${WEB}index.html'`]]],
 ];

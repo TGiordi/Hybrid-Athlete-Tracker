@@ -75,6 +75,8 @@
 }
 
 :root {
+  /* Alto de la barra de estado del celular (en la app de Android Capacitor también lo informa como variable). */
+  --sat: max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px));
   --font: 'Montserrat', system-ui, sans-serif;
   --radius-s: 10px;
   --radius-m: 14px;

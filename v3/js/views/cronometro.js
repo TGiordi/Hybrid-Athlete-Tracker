@@ -39,7 +39,7 @@ async function ensureTimers() {
     notify: mode === 'countdown' ? { id: 103, title: 'Terminó la cuenta regresiva', body: 'Tocá para volver a HAT.' } : null,
     onTick: (v) => { cueSounds(mode, v); if (ui && ui.mode === mode) ui.tick(v); },
     onPhase: (phase, prev) => { if (phase === 'running' && prev === 'ready') playSound('go'); },
-    onDone: () => playSound('restEnd'),
+    onDone: (v) => playSound('restEnd', v),
   });
   timers = { countdown: make('countdown'), stopwatch: make('stopwatch') };
   await Promise.all([timers.countdown.restore(), timers.stopwatch.restore()]);

@@ -1,6 +1,6 @@
 // Ajusta el proyecto android/ que genera Capacitor:
 // permisos, ícono de los avisos, número de versión y firma fija (para que cada APK nuevo se instale encima del anterior).
-import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -36,6 +36,11 @@ writeFileSync(join(drawable, 'ic_stat_hat.xml'), `<?xml version="1.0" encoding="
   <path android:fillColor="#FFFFFFFF" android:pathData="${parts.map((p) => rect(...p)).join(' ')}" />
 </vector>
 `);
+
+// 2a. Sonido propio del fin de descanso (lo usa el canal de avisos de HAT)
+const raw = join(app, 'src', 'main', 'res', 'raw');
+mkdirSync(raw, { recursive: true });
+copyFileSync(join(here, 'sounds', 'hat_fin.wav'), join(raw, 'hat_fin.wav'));
 
 // 2b. Nombre del canal de la notificación del recorrido (se ve al mantenerla apretada)
 const stringsPath = join(app, 'src', 'main', 'res', 'values', 'strings.xml');

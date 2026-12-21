@@ -1,6 +1,7 @@
 // Sonidos de la app, sintetizados en el momento (no hay archivos de audio).
 // Notas con ataque y caída suaves, para que no hagan "clic".
-// Estilo y volumen se guardan en el celular; la pantalla para elegirlos llega con Herramientas.
+// Estilo y volumen se guardan en el celular (Herramientas › Sonidos).
+import { vibrate } from './native.js';
 
 const SETTINGS_KEY = 'hat_sonido';
 let ac = null;
@@ -29,17 +30,19 @@ export function unlockAudio() {
 
 const N = { C5: 523.25, E5: 659.25, G5: 783.99, A5: 880, C6: 1046.5, E6: 1318.5, G6: 1568 };
 
-export function playSound(kind) {
+// opts.systemAlert: el fin ya lo avisa una notificación del sistema (app de Android), así que no suena dos veces.
+export function playSound(kind, opts = {}) {
+  if (kind === 'restEnd' && opts.systemAlert) return;
   const { style, level } = soundSettings();
   try {
     if (style === 'vibrar') {
-      if (navigator.vibrate) navigator.vibrate(kind === 'go' ? [70, 50, 70] : kind === 'restEnd' ? [250, 120, 250] : 35);
+      vibrate(kind === 'go' ? [70, 50, 70] : kind === 'restEnd' ? [250, 120, 250] : 35);
       return;
     }
     if (style === 'silencio') return;
     unlockAudio();
     if (!ac) return;
-    const vol = level * 0.22;
+    const vol = level * 0.4;
     const note = (freq, at, dur, gain = 1) => {
       const t = ac.currentTime + 0.02 + at;
       const out = ac.createGain();
