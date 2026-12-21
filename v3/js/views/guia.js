@@ -44,7 +44,7 @@ export async function openGuide(ex, { userId, onChange } = {}) {
       Buscar en YouTube</button>
     ${canChange ? `<button type="button" class="btn btn-outline btn-block" data-pick>${entry ? 'Cambiar imagen' : 'Elegir del catálogo'}</button>` : ''}
     ${yt ? '<button type="button" class="btn btn-ghost" data-video>Ver el video que tenías cargado</button>' : ''}
-    <button type="button" class="btn btn-ghost" data-close>Cerrar</button>`);
+    <button type="button" class="btn btn-ghost btn-block" data-close>Cerrar</button>`);
   body.querySelector('[data-yt]').addEventListener('click', () => openExternal(ytSearch));
   body.querySelector('[data-video]')?.addEventListener('click', () => openExternal(yt));
   body.querySelector('[data-close]').addEventListener('click', sheet.close);
