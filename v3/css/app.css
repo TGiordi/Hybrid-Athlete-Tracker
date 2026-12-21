@@ -563,3 +563,7 @@ input[type='date'].input, input[type='datetime-local'].input { width: 100%; font
   box-shadow: 0 6px 18px rgba(0, 0, 0, .18); pointer-events: auto;
 }
 .chart-tip::after { content: ''; position: absolute; left: 50%; bottom: -5px; transform: translateX(-50%); border: 6px solid transparent; border-top-color: var(--ink); border-bottom: 0; }
+
+/* Botón de YouTube en la guía */
+.yt-btn { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 12px; }
+.yt-btn .ico { width: 22px; height: 22px; }

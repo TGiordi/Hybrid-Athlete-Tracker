@@ -93,6 +93,15 @@ export async function keepAwake(on) {
   try { await (on ? ka.keepAwake() : ka.allowSleep()); return true; } catch { return false; }
 }
 
+// ---------- Enlaces externos ----------
+// En la app de Android, una dirección de afuera se abre en la app que corresponda (YouTube, el navegador).
+// En el navegador, en una pestaña nueva.
+export function openExternal(url) {
+  if (isNative()) { window.location.href = url; return; }
+  const w = window.open(url, '_blank', 'noopener');
+  if (!w) window.location.href = url;
+}
+
 // ---------- Barra de estado ----------
 // Íconos claros sobre el tema oscuro y oscuros sobre el claro.
 export function setBarsTheme(theme) {
