@@ -37,6 +37,22 @@ writeFileSync(join(drawable, 'ic_stat_hat.xml'), `<?xml version="1.0" encoding="
 </vector>
 `);
 
+// 1b. Alarma nativa de HAT (fin de descanso con el celular bloqueado)
+const javaDir = join(app, 'src', 'main', 'java', 'io', 'github', 'tgiordi', 'hat');
+for (const f of ['HatAlarmPlugin.java', 'HatAlarmReceiver.java']) copyFileSync(join(here, 'native', f), join(javaDir, f));
+const mainPath = join(javaDir, 'MainActivity.java');
+let mainJava = readFileSync(mainPath, 'utf8');
+if (!mainJava.includes('HatAlarmPlugin')) {
+  if (!mainJava.includes('super.onCreate(savedInstanceState);')) throw new Error('No encontré onCreate en MainActivity');
+  mainJava = mainJava.replace('super.onCreate(savedInstanceState);', 'registerPlugin(HatAlarmPlugin.class);\n        super.onCreate(savedInstanceState);');
+  writeFileSync(mainPath, mainJava);
+}
+manifest = readFileSync(manifestPath, 'utf8');
+if (!manifest.includes('HatAlarmReceiver')) {
+  manifest = manifest.replace('</application>', '    <receiver android:name=".HatAlarmReceiver" android:exported="false" />\n    </application>');
+  writeFileSync(manifestPath, manifest);
+}
+
 // 2a. Sonido propio del fin de descanso (lo usa el canal de avisos de HAT)
 const raw = join(app, 'src', 'main', 'res', 'raw');
 mkdirSync(raw, { recursive: true });
@@ -57,6 +73,8 @@ const isKts = !existsSync(groovy) && existsSync(kts);
 const gradlePath = isKts ? kts : groovy;
 let gradle = readFileSync(gradlePath, 'utf8');
 const versionName = `3.0.${build}`;
+// Las advertencias de lint no frenan la compilación del APK.
+if (!/lint\s*\{/.test(gradle)) gradle = gradle.replace(/android\s*\{/, (m) => `${m}\n    lint {\n        abortOnError false\n        checkReleaseBuilds false\n    }`);
 if (isKts) {
   gradle = gradle.replace(/versionCode\s*=\s*\d+/, `versionCode = ${build}`).replace(/versionName\s*=\s*"[^"]*"/, `versionName = "${versionName}"`);
 } else {

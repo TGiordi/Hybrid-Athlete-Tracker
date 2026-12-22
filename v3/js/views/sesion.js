@@ -7,7 +7,7 @@ import { getActiveSession, saveExercise, setCurrent, setRestOverride } from '../
 import { loadHistory, saveRestPreference, fmtKg, fmtRest, setsSummary, groupMembers } from '../data.js';
 import { openSheet } from './status.js';
 import { openGuide } from './guia.js';
-import { openAdjust } from './coach.js';
+import { openAdjust, openStartWeights } from './coach.js';
 
 const REST_CHIPS = [45, 60, 90, 120, 180];
 const HELP = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M9.6 9.3a2.5 2.5 0 1 1 3.4 2.3c-.7.3-1 .8-1 1.5v.4M12 16.8v.2"></path></svg>';
@@ -21,8 +21,13 @@ let restUi = null;
 let workUi = null;
 const cue = { rest10: false, ready: null };
 
-export async function initSessionTimers() {
-  if (rest) return;
+let timersReady = null;
+export function initSessionTimers() {
+  if (!timersReady) timersReady = createSessionTimers().catch((err) => { timersReady = null; throw err; });
+  return timersReady;
+}
+
+async function createSessionTimers() {
   rest = new Timer('descanso', {
     mode: 'countdown', durationMs: 90000, readyMs: 0,
     notify: { id: 101, title: 'Terminó el descanso', body: 'Seguí con la próxima serie.' },
@@ -69,6 +74,15 @@ export async function renderSesion(root, { user }) {
   let restSec = 90;
   let keepRest = false;
   let justSaved = null; // la última serie guardada se resalta un momento
+  let readKgNow = () => {};
+
+  // Ejercicios de los dos lados: el primer lado queda anotado hasta que termina el segundo.
+  const SIDE_KEY = 'hat_lado';
+  const sideOf = (e) => {
+    try { const v = JSON.parse(localStorage.getItem(SIDE_KEY) || 'null'); if (v && v.name === e.name && v.n === setsOf(e.name).length + 1) return v; } catch { /* nada */ }
+    return { first: null };
+  };
+  const setSide = (e, first) => { try { if (first == null) localStorage.removeItem(SIDE_KEY); else localStorage.setItem(SIDE_KEY, JSON.stringify({ name: e.name, n: setsOf(e.name).length + 1, first })); } catch { /* nada */ } };
 
   const exOf = (name) => session.plan.find((p) => p.name === name);
   // En una superserie el descanso es el del último ejercicio del grupo.
@@ -84,9 +98,9 @@ export async function renderSesion(root, { user }) {
   function defaultsFor(ex) {
     const done = setsOf(ex.name);
     const prev = history[ex.name]?.sets || [];
-    if (done.length) { kg = done[done.length - 1].weight; reps = done[done.length - 1].reps; }
-    else if (prev.length) { kg = prev[0].weight; reps = prev[0].reps; }
-    else { kg = 0; reps = ex.repsHint || 10; }
+    if (done.length) { kg = done[done.length - 1].weight || 0; reps = done[done.length - 1].reps; }
+    else if (prev.length) { kg = prev[0].weight || 0; reps = prev[0].reps; }
+    else { kg = ex.suggestedKg ?? 0; reps = ex.repsHint || 10; } // sin historial: el peso que sugirió el coach
     const owner = restOwner(ex);
     restSec = session.restOverride?.[owner.name] ?? owner.restSec ?? 90;
     keepRest = false;
@@ -123,14 +137,25 @@ export async function renderSesion(root, { user }) {
     const setRows = Array.from({ length: Math.max(ex.sets, done.length + (complete ? 0 : 1)) }, (_, i) => {
       const s = done[i];
       const now = !s && i === done.length;
-      const value = s ? (timed ? `${s.seconds} s` : `${fmtKg(s.weight)} kg × ${s.reps}`) : (now ? 'Ahora' : 'Pendiente');
+      const value = s ? (timed ? `${Number(s.weight) > 0 ? `${fmtKg(s.weight)} kg × ` : ''}${s.seconds} s${ex.sides === 2 ? ' por lado' : ''}` : `${fmtKg(s.weight)} kg × ${s.reps}`) : (now ? 'Ahora' : 'Pendiente');
       return s
         ? `<li><button type="button" class="set-row done${justSaved && justSaved.name === ex.name && justSaved.n === i + 1 ? ' just-saved' : ''}" data-edit="${i}" aria-label="Editar serie ${i + 1}: ${esc(value)}"><span>Serie ${i + 1}</span><span class="v">${esc(value)}</span></button></li>`
         : `<li><div class="set-row${now ? ' now' : ''}"><span>Serie ${i + 1}</span><span class="v">${value}</span></div></li>`;
     }).join('');
 
+    const side = sideOf(ex);
+    const kgStepper = `
+        <div class="stepper kg-inline">
+          <label class="big-num small-num"><input class="num-input" id="kg" type="text" inputmode="decimal" value="${fmtKg(kg)}" aria-label="Kilos"><span class="unit">kg</span></label>
+          <div class="stepper-row"><button type="button" class="btn step" data-kg="-2.5" aria-label="Bajar 2,5 kg">−2,5</button><button type="button" class="btn step" data-kg="2.5" aria-label="Subir 2,5 kg">+2,5</button></div>
+          <p class="muted tiny center">Con el peso del cuerpo, dejalo en 0.</p>
+        </div>`;
     const input = timed ? `
+      ${ex.sides === 2 ? `<div class="side-note" role="note"><strong>De los dos lados</strong>
+        <span>Cada serie es un lado y después el otro. Tocá Empezar para el primer lado; cuando termina el tiempo, cambiá de lado y tocá Empezar otra vez. La serie se guarda al terminar el segundo lado.</span></div>` : ''}
+      ${kgStepper}
       <div class="work">
+        ${ex.sides === 2 ? `<p class="side-step"><span class="${side.first == null ? 'on' : 'ok'}">Lado 1</span><span class="${side.first == null ? '' : 'on'}">Lado 2</span></p>` : ''}
         <div class="work-clock" aria-live="polite"><span class="work-prep" hidden></span><span class="work-time">${formatClock(ex.targetSec * 1000)}</span><span class="muted small work-sub">objetivo ${ex.targetSec} s</span></div>
         <div class="stepper-row">
           <button type="button" class="btn step" data-target="-5" aria-label="5 segundos menos">−5 s</button>
@@ -162,13 +187,16 @@ export async function renderSesion(root, { user }) {
         <a class="btn btn-pill" href="#/fin">Terminar</a>
       </header>
       <section class="section">
-        <p class="muted">Ejercicio ${idx + 1} de ${session.plan.length}, objetivo ${ex.sets} × ${esc(timed ? `${ex.targetSec} s` : ex.scheme)}</p>
+        <p class="muted">Ejercicio ${idx + 1} de ${session.plan.length}, objetivo ${ex.sets} × ${esc(timed ? `${ex.targetSec} s${ex.sides === 2 ? ' por lado' : ''}` : ex.scheme)}</p>
         <h1 class="h1">${esc(ex.name)}</h1>
         ${groupBanner}
         <div class="link-row-inline"><button type="button" class="link-btn" id="guide">${HELP}Cómo se hace</button><button type="button" class="link-btn" id="coach-adj">Cambiar con el coach</button></div>
       </section>
       <section class="section card pad set-card" aria-label="Serie actual">
         <p class="set-title">${complete ? `Listo: ${done.length} de ${ex.sets} series` : `Serie ${setNow} de ${ex.sets}`}</p>
+        ${!done.length && !prev?.sets?.length ? (ex.suggestedKg != null
+          ? `<p class="suggest muted small">Peso para arrancar que sugirió el coach: <strong>${fmtKg(ex.suggestedKg)} kg</strong>. Si te resulta muy fácil o muy pesado, ajustalo.</p>`
+          : `<button type="button" class="link-btn suggest" id="ask-weight">Primera vez con este ejercicio: pedile al coach un peso para arrancar</button>`) : ''}
         ${input}
       </section>
       <section class="section">
@@ -206,15 +234,25 @@ export async function renderSesion(root, { user }) {
     $('#guide')?.addEventListener('click', () => openGuide(ex, { userId: user.id }));
     $('#coach-adj')?.addEventListener('click', () => openAdjust(user));
 
+    const kgIn = $('#kg');
+    const readKg = () => { const v = parseFloat(String(kgIn.value).replace(',', '.')); kg = Number.isFinite(v) && v >= 0 ? Math.round(v * 100) / 100 : 0; };
+    kgIn.addEventListener('change', () => { readKg(); kgIn.value = fmtKg(kg); });
+    kgIn.addEventListener('focus', () => kgIn.select());
+    root.querySelectorAll('[data-kg]').forEach((b) => b.addEventListener('click', () => { readKg(); kg = Math.max(0, kg + Number(b.dataset.kg)); kgIn.value = fmtKg(kg); }));
+    readKgNow = readKg;
+    $('#ask-weight')?.addEventListener('click', () => openStartWeights(user, {
+      exercises: [ex],
+      onSaved: (list) => {
+        const hit = list.find((x) => x.name === ex.name);
+        if (hit) { session.plan.forEach((p) => { if (p.name === ex.name) p.suggestedKg = hit.kg; }); ex.suggestedKg = hit.kg; kg = hit.kg; draw(); }
+      },
+    }));
+
     if (!timed) {
-      const kgIn = $('#kg');
       const repsIn = $('#reps');
-      const readKg = () => { const v = parseFloat(String(kgIn.value).replace(',', '.')); kg = Number.isFinite(v) && v >= 0 ? Math.round(v * 100) / 100 : 0; };
       const readReps = () => { const v = parseInt(repsIn.value, 10); reps = Number.isFinite(v) && v >= 0 ? v : 0; };
-      kgIn.addEventListener('change', () => { readKg(); kgIn.value = fmtKg(kg); });
       repsIn.addEventListener('change', () => { readReps(); repsIn.value = reps; });
-      [kgIn, repsIn].forEach((i) => i.addEventListener('focus', () => i.select()));
-      root.querySelectorAll('[data-kg]').forEach((b) => b.addEventListener('click', () => { readKg(); kg = Math.max(0, kg + Number(b.dataset.kg)); kgIn.value = fmtKg(kg); }));
+      repsIn.addEventListener('focus', () => repsIn.select());
       root.querySelectorAll('[data-reps]').forEach((b) => b.addEventListener('click', () => { readReps(); reps = Math.max(0, reps + Number(b.dataset.reps)); repsIn.value = reps; }));
       $('#save-set').addEventListener('click', async () => {
         readKg(); readReps();
@@ -279,16 +317,29 @@ export async function renderSesion(root, { user }) {
       } else lastPrep = null;
       time.textContent = formatClock(v.phase === 'idle' ? target * 1000 : v.remainingMs);
       sub.textContent = ready ? '' : v.phase === 'paused' ? 'En pausa' : `objetivo ${target} s`;
-      main.textContent = { idle: 'Empezar', ready: 'Cancelar', running: 'Pausar', paused: 'Seguir', done: 'Empezar' }[v.phase];
+      const second = ex.sides === 2 && sideOf(ex).first != null;
+      const startLabel = ex.sides === 2 ? (second ? 'Empezar lado 2' : 'Empezar lado 1') : 'Empezar';
+      main.textContent = { idle: startLabel, ready: 'Cancelar', running: 'Pausar', paused: 'Seguir', done: startLabel }[v.phase];
       const secs = elapsedSecs(v);
       save.hidden = v.phase !== 'paused' || secs <= 0;
-      save.textContent = `Guardar serie con ${secs} s`;
+      save.textContent = ex.sides === 2 && !second ? `Terminar el lado 1 con ${secs} s` : `Guardar serie con ${secs} s`;
     };
-    workUi.done = async () => {
-      const secs = Math.round(work.state.durationMs / 1000);
+    // Termina un tramo: en ejercicios de un lado se guarda; en los de dos lados, el primero espera al segundo.
+    const finishPart = async (secs) => {
       await work.reset();
-      await addSet(ex, { seconds: secs });
+      readKgNow();
+      if (ex.sides === 2 && sideOf(ex).first == null) {
+        setSide(ex, secs);
+        tap('MEDIUM');
+        flash('Lado 1 listo. Cambiá de lado');
+        draw();
+        return;
+      }
+      const first = ex.sides === 2 ? sideOf(ex).first : null;
+      setSide(ex, null);
+      await addSet(ex, { seconds: first != null ? Math.min(first, secs) : secs, weight: kg });
     };
+    workUi.done = async () => { await finishPart(Math.round(work.state.durationMs / 1000)); };
     root.querySelectorAll('[data-target]').forEach((b) => b.addEventListener('click', async () => {
       if (work.state.phase !== 'idle') return;
       target = Math.max(5, target + Number(b.dataset.target));
@@ -304,8 +355,7 @@ export async function renderSesion(root, { user }) {
     });
     save.addEventListener('click', async () => {
       const secs = elapsedSecs(work.state.phase === 'paused' ? { durationMs: work.state.durationMs, remainingMs: work.state.remainingMs } : { durationMs: 0, remainingMs: 0 });
-      await work.reset();
-      await addSet(ex, { seconds: secs });
+      await finishPart(secs);
     });
     if (work.state.phase === 'idle') work.setDuration(target * 1000);
   }
@@ -370,7 +420,8 @@ export async function renderSesion(root, { user }) {
     const sheet = openSheet(`
       <h2 id="edit-title">Serie ${i + 1} de ${esc(ex.name)}</h2>
       ${timed
-        ? `<label class="field">Segundos<input class="input" id="e-secs" type="number" inputmode="numeric" min="0" value="${s.seconds}"></label>`
+        ? `<div class="two"><label class="field">Segundos<input class="input" id="e-secs" type="number" inputmode="numeric" min="0" value="${s.seconds}"></label>
+           <label class="field">Kilos<input class="input" id="e-kg" type="text" inputmode="decimal" value="${fmtKg(s.weight || 0)}"></label></div>`
         : `<div class="two"><label class="field">Kilos<input class="input" id="e-kg" type="text" inputmode="decimal" value="${fmtKg(s.weight)}"></label>
            <label class="field">Repeticiones<input class="input" id="e-reps" type="number" inputmode="numeric" min="0" value="${s.reps}"></label></div>`}
       <button type="button" class="btn btn-primary btn-block" data-act="save">Guardar cambios</button>
@@ -380,7 +431,10 @@ export async function renderSesion(root, { user }) {
       if (!act) return;
       let sets = [...setsOf(ex.name)];
       if (act === 'delete') sets.splice(i, 1);
-      else if (timed) sets[i] = { ...s, seconds: Math.max(0, parseInt(sheet.el.querySelector('#e-secs').value, 10) || 0) };
+      else if (timed) {
+        const w = parseFloat(String(sheet.el.querySelector('#e-kg').value).replace(',', '.'));
+        sets[i] = { ...s, seconds: Math.max(0, parseInt(sheet.el.querySelector('#e-secs').value, 10) || 0), weight: Number.isFinite(w) && w >= 0 ? w : (s.weight || 0) };
+      }
       else {
         const w = parseFloat(String(sheet.el.querySelector('#e-kg').value).replace(',', '.'));
         sets[i] = { ...s, weight: Number.isFinite(w) ? w : s.weight, reps: Math.max(0, parseInt(sheet.el.querySelector('#e-reps').value, 10) || 0) };

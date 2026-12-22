@@ -114,7 +114,7 @@ export async function renderRutina(root, { user }) {
 
     const rows = list.map((ex, i) => {
       const linked = links[i];
-      const meta = `${ex.sets} × ${ex.type === 'tiempo' ? `${ex.targetSec} s` : esc(ex.scheme)}, descanso ${fmtRest(ex.restSec)}`;
+      const meta = `${ex.sets} × ${ex.type === 'tiempo' ? `${ex.targetSec} s${ex.sides === 2 ? ' por lado' : ''}` : esc(ex.scheme)}, descanso ${fmtRest(ex.restSec)}`;
       const head = `
         <button type="button" class="edit-head" data-open="${i}" aria-expanded="${open === i}">
           <span class="ex-n">${i + 1}</span>
@@ -133,6 +133,8 @@ export async function renderRutina(root, { user }) {
               ? `<label class="field">Segundos por serie<input class="input" data-f="targetSec" type="number" inputmode="numeric" min="5" max="3600" value="${ex.targetSec}"></label>`
               : `<label class="field">Repeticiones<input class="input" data-f="scheme" value="${esc(ex.scheme)}" placeholder="Ej.: 8-10 reps"></label>`}
           </div>
+          ${ex.type === 'tiempo' ? `<button type="button" class="keep" data-sides aria-pressed="${ex.sides === 2}"><span class="box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></span>
+            <span>De los dos lados (cada serie es un lado y después el otro, como la plancha lateral)</span></button>` : ''}
           <div class="field"><span>Descanso${ex.group && links[i] ? ' (en superserie se usa el del último ejercicio)' : ''}</span>
             <div class="rest-chips wide" role="radiogroup" aria-label="Descanso">
               ${REST_OPTIONS.map((s) => `<button type="button" role="radio" class="chip" data-rest="${s}" aria-checked="${ex.restSec === s}">${s ? fmtRest(s) : 'Sin'}</button>`).join('')}
@@ -226,6 +228,7 @@ export async function renderRutina(root, { user }) {
       draw();
     }));
     root.querySelectorAll('[data-rest]').forEach((b) => b.addEventListener('click', () => { state.exercises[open].restSec = Number(b.dataset.rest); dirty = true; draw(); }));
+    root.querySelector('[data-sides]')?.addEventListener('click', () => { const ex = state.exercises[open]; ex.sides = ex.sides === 2 ? 1 : 2; dirty = true; draw(); });
     root.querySelectorAll('[data-img]').forEach((b) => b.addEventListener('click', async () => {
       const ex = state.exercises[Number(b.dataset.img)];
       const picked = await pickFromCatalog(ex.name);

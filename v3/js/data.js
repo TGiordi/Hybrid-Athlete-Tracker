@@ -48,6 +48,9 @@ function normalizeExercise(row) {
     imageUrl: row.has_image && row.image_url ? row.image_url : '',
     youtubeUrl: row.has_video && row.youtube_url ? row.youtube_url : '',
     notes: row.notes || '',
+    // De los dos lados: cada serie es un lado y después el otro (plancha lateral, Copenhague).
+    sides: /por lado|cada lado/i.test(row.target_reps || '') ? 2 : 1,
+    suggestedKg: row.suggested_weight != null ? Number(row.suggested_weight) : null,
   };
 }
 
@@ -135,7 +138,7 @@ export const newId = uuid;
 
 // Texto que entiende también la versión anterior de la app: "8-10 reps - 90s rest".
 export function targetText(ex) {
-  const head = ex.type === 'tiempo' ? `${ex.targetSec}s` : (ex.scheme || '10 reps');
+  const head = ex.type === 'tiempo' ? `${ex.targetSec}s${ex.sides === 2 ? ' por lado' : ''}` : (ex.scheme || '10 reps');
   return `${head} - ${ex.restSec}s rest`;
 }
 
@@ -159,6 +162,7 @@ export async function saveRoutineDay(userId, day, { title, warmup, exercises, re
       catalog_id: ex.catalogId || null,
       superset_group: group,
       notes: ex.notes || null,
+      suggested_weight: ex.suggestedKg ?? null,
     };
   });
   await enqueue({ kind: 'upsert', table: 'routine_warmups', rows: [{ user_id: userId, day_of_week: day, title: title || null, items: warmup, updated_at: new Date().toISOString() }], onConflict: 'user_id,day_of_week', label: 'Rutina' });
@@ -243,6 +247,42 @@ export async function loadHistory(userId, names) {
   }
 }
 
+// Pesos para arrancar que sugiere el coach: quedan en la rutina y la sesión los propone en la primera serie.
+// items: [{ routineId, kg }]
+export async function saveSuggestedWeights(userId, items) {
+  for (const it of items) {
+    if (!it.routineId) continue;
+    await enqueue({ kind: 'update', table: 'user_routines', values: { suggested_weight: it.kg }, eq: { id: it.routineId, user_id: userId }, label: 'Pesos sugeridos' });
+  }
+  const cacheKey = `rutina_${userId}`;
+  const cached = await kvGet(cacheKey);
+  if (cached) {
+    const byId = new Map(items.map((i) => [i.routineId, i.kg]));
+    for (const list of Object.values(cached.byDay || {})) list.forEach((ex) => { if (byId.has(ex.routineId)) ex.suggestedKg = byId.get(ex.routineId); });
+    await kvSet(cacheKey, cached);
+  }
+}
+
+// Datos del cuerpo para que el coach sugiera pesos (altura, peso, edad, experiencia).
+export async function loadAthleteProfile(userId) {
+  const key = `perfil_atleta_${userId}`;
+  try {
+    const { data, error } = await supabase.from('athlete_profiles').select('*').eq('user_id', userId).maybeSingle();
+    if (error) throw error;
+    if (data) await kvSet(key, data);
+    return data || (await kvGet(key)) || null;
+  } catch {
+    return (await kvGet(key)) || null;
+  }
+}
+
+export async function saveAthleteProfile(userId, values) {
+  const row = { user_id: userId, ...values, updated_at: new Date().toISOString() };
+  await kvSet(`perfil_atleta_${userId}`, row);
+  await enqueue({ kind: 'upsert', table: 'athlete_profiles', rows: [row], onConflict: 'user_id', label: 'Tus datos' });
+  return row;
+}
+
 // "Usar este descanso siempre en …": queda en la rutina.
 export async function saveRestPreference(userId, routineId, seconds) {
   if (!routineId) return;
@@ -279,7 +319,11 @@ export function fmtDuration(ms) {
 }
 export function setsSummary(type, sets) {
   if (!sets.length) return 'Sin series';
-  if (type === 'tiempo') return sets.map((s) => fmtSecs(s.seconds)).join(', ');
+  if (type === 'tiempo') {
+    // Isometrías con peso: "40 kg × 45 s".
+    if (sets.some((s) => Number(s.weight) > 0)) return sets.map((s) => (Number(s.weight) > 0 ? `${fmtKg(s.weight)} kg × ${fmtSecs(s.seconds)}` : fmtSecs(s.seconds))).join(', ');
+    return sets.map((s) => fmtSecs(s.seconds)).join(', ');
+  }
   const kgs = [...new Set(sets.map((s) => s.weight))];
   if (kgs.length === 1) return `${fmtKg(kgs[0])} kg × ${sets.map((s) => s.reps).join(', ')}`;
   return sets.map((s) => `${fmtKg(s.weight)}×${s.reps}`).join(', ');

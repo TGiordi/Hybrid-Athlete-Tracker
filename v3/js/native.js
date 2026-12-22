@@ -62,7 +62,28 @@ async function ensureChannel() {
   return ok ? ln : null;
 }
 
+// Alarma nativa de HAT (APK 3.0.7 en adelante): suena a horario con el celular bloqueado,
+// baja la música mientras suena y vibra. Si el APK es más viejo, se usa el aviso de antes.
+let hatAlarmOk = null;
+async function hatAlarm() {
+  const ha = plugin('HatAlarm');
+  if (!ha) return null;
+  if (hatAlarmOk === false) return null;
+  try {
+    const r = await ha.ensurePermission();
+    hatAlarmOk = true;
+    return r && r.granted === false ? { plugin: ha, granted: false } : { plugin: ha, granted: true };
+  } catch { hatAlarmOk = false; return null; } // el APK no trae la alarma nativa
+}
+
 export async function scheduleAlarm(id, atMs, title, body) {
+  const ha = await hatAlarm();
+  if (ha) {
+    if (atMs <= Date.now() + 300) { await cancelAlarm(id); return false; }
+    try { await ha.plugin.schedule({ id, at: Math.round(atMs), title, body }); } catch { return false; }
+    // Sin permiso de notificaciones igual suena y vibra; solo no se ve el cartel.
+    return true;
+  }
   const ln = await ensureChannel();
   if (!ln) return false;
   try {
@@ -78,13 +99,14 @@ export async function scheduleAlarm(id, atMs, title, body) {
 }
 
 export async function cancelAlarm(id) {
+  if (hatAlarmOk) { try { await plugin('HatAlarm').cancel({ id }); } catch { /* nada */ } return; }
   const ln = plugin('LocalNotifications');
   if (!ln) return;
   try { await ln.cancel({ notifications: [{ id }] }); } catch { /* nada que cancelar */ }
 }
 
 // Se pide el permiso de avisos al empezar a usar los temporizadores, no al abrir la app.
-export function prepareAlarms() { if (isNative()) ensureChannel(); }
+export function prepareAlarms() { if (isNative()) hatAlarm().then((ha) => { if (!ha) ensureChannel(); }); }
 
 // ---------- Pantalla encendida ----------
 export async function keepAwake(on) {

@@ -62,6 +62,16 @@ serve(async (req) => {
       const context = String(body.context ?? "").slice(0, 1000);
       const sysPrompt = `Sos el coach de la app HAT. Respondé en español rioplatense (voseo). El usuario tiene esta rutina para el día: ${routine}. Contexto: ${context}. Pedido del usuario: "${request}". Proponé solo los cambios necesarios. Devolvé ÚNICAMENTE un JSON con esta forma: {"summary": "explicación breve", "changes": [{"op": "replace" | "add" | "remove" | "modify", "target": "nombre exacto del ejercicio de la rutina (vacío si op es add)", "exercise": {"name": "Nombre", "sets": 3, "type": "carga" | "tiempo", "scheme": "10-12 reps", "targetSec": 45, "restSec": 90}, "reason": "por qué"}]}. Para remove no hace falta exercise. Máximo 6 cambios.`;
       geminiPayload = { contents: [{ parts: [{ text: sysPrompt }] }], generationConfig: { responseMimeType: "application/json" } };
+    } else if (body.action === "starting_weights") {
+      // Pesos para arrancar ejercicios sin historial, a partir de los datos del usuario y lo que ya levanta.
+      const profile = String(body.profile ?? "").slice(0, 600);
+      if (!profile) throw new Error("Faltan tus datos (altura, peso, edad y experiencia).");
+      const exercises = Array.isArray(body.exercises) ? body.exercises.slice(0, 40) : [];
+      if (!exercises.length) throw new Error("No hay ejercicios para sugerir pesos.");
+      const list = JSON.stringify(exercises).slice(0, 8000);
+      const refs = (Array.isArray(body.reference) ? body.reference.slice(0, 30) : []).map((r: unknown) => String(r).slice(0, 120)).join("; ");
+      const sysPrompt = `Sos el coach de la app HAT. Datos del usuario: ${profile}. ${refs ? `Lo que ya levanta en otros ejercicios: ${refs}.` : "Todavía no tiene pesos anotados en otros ejercicios."} Sugerí el peso para la PRIMERA serie de cada uno de estos ejercicios, que nunca hizo: ${list}. Sé conservador: que pueda hacer todas las repeticiones con buena técnica y le sobren 2 o 3. Si el ejercicio es con mancuernas, el peso es el de UNA mancuerna. Si es con el peso del cuerpo, poné 0. En isometrías por tiempo, el peso que pueda sostener ese tiempo. Si menciona lesiones, tenelas en cuenta. Redondeá a múltiplos de 2,5 kg (o 1 kg en mancuernas livianas). Devolvé ÚNICAMENTE un array JSON con esta forma: [{"name": "nombre exacto del ejercicio", "kg": 20, "note": "consejo muy breve en español rioplatense, máximo 12 palabras"}].`;
+      geminiPayload = { contents: [{ parts: [{ text: sysPrompt }] }], generationConfig: { responseMimeType: "application/json" } };
     } else {
       throw new Error("Acción desconocida.");
     }

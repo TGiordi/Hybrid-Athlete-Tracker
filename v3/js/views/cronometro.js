@@ -31,19 +31,27 @@ function cueSounds(mode, v) {
   if (mode === 'countdown' && v.durationMs >= 20000 && v.remainingMs <= 10000 && !c.last10) { c.last10 = true; playSound('last10'); }
 }
 
-async function ensureTimers() {
-  if (timers) return timers;
-  const p = prefs();
-  const make = (mode) => new Timer(mode === 'countdown' ? 'regresiva' : 'libre', {
-    mode, durationMs: p.target * 1000,
-    notify: mode === 'countdown' ? { id: 103, title: 'Terminó la cuenta regresiva', body: 'Tocá para volver a HAT.' } : null,
-    onTick: (v) => { cueSounds(mode, v); if (ui && ui.mode === mode) ui.tick(v); },
-    onPhase: (phase, prev) => { if (phase === 'running' && prev === 'ready') playSound('go'); },
-    onDone: (v) => playSound('restEnd', v),
-  });
-  timers = { countdown: make('countdown'), stopwatch: make('stopwatch') };
-  await Promise.all([timers.countdown.restore(), timers.stopwatch.restore()]);
-  return timers;
+// Una sola preparación compartida: si la app la arrancó al abrir y entrás enseguida,
+// la pantalla espera a que termine en vez de dibujarse con los temporizadores a medio cargar.
+let timersReady = null;
+function ensureTimers() {
+  if (!timersReady) {
+    timersReady = (async () => {
+      const p = prefs();
+      const make = (mode) => new Timer(mode === 'countdown' ? 'regresiva' : 'libre', {
+        mode, durationMs: p.target * 1000,
+        notify: mode === 'countdown' ? { id: 103, title: 'Terminó la cuenta regresiva', body: 'Tocá para volver a HAT.' } : null,
+        onTick: (v) => { cueSounds(mode, v); if (ui && ui.mode === mode) ui.tick(v); },
+        onPhase: (phase, prev) => { if (phase === 'running' && prev === 'ready') playSound('go'); },
+        onDone: (v) => playSound('restEnd', v),
+      });
+      const t = { countdown: make('countdown'), stopwatch: make('stopwatch') };
+      await Promise.all([t.countdown.restore(), t.stopwatch.restore()]);
+      timers = t;
+      return t;
+    })().catch((err) => { timersReady = null; throw err; });
+  }
+  return timersReady;
 }
 
 export async function renderCronometro(root) {

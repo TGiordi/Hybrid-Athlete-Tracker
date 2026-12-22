@@ -91,9 +91,24 @@ export function byExercise(logs) {
     .sort((a, b) => b.days.length - a.days.length || a.name.localeCompare(b.name));
 }
 
+// Isometrías con peso: el progreso se mide en kilos (el tiempo suele quedar fijo).
+export const isWeightedTime = (ex) => ex.type === 'tiempo' && ex.days.some((d) => d.sets.some((s) => s.weight > 0));
+export const unitOf = (ex) => (ex.type === 'tiempo' && !isWeightedTime(ex) ? 's' : 'kg');
+
 export function bestOf(ex, day) {
-  if (ex.type === 'tiempo') return Math.max(...day.sets.map((s) => s.seconds));
+  if (ex.type === 'tiempo' && !isWeightedTime(ex)) return Math.max(...day.sets.map((s) => s.seconds));
   return Math.max(...day.sets.map((s) => s.weight));
+}
+
+// Texto de la mejor serie del día: "40 kg × 10", "45 s" o "40 kg × 45 s".
+export function topSetText(ex, day) {
+  if (ex.type === 'tiempo') {
+    if (!isWeightedTime(ex)) return `${Math.max(...day.sets.map((s) => s.seconds))} s`;
+    const t = day.sets.reduce((a, x) => (x.weight > a.weight ? x : a), day.sets[0]);
+    return `${String(Math.round(t.weight * 100) / 100).replace('.', ',')} kg × ${t.seconds} s`;
+  }
+  const t = day.sets.reduce((a, x) => (x.weight > a.weight ? x : a), day.sets[0]);
+  return `${String(Math.round(t.weight * 100) / 100).replace('.', ',')} kg × ${t.reps}`;
 }
 
 // Lunes de la semana de una fecha AAAA-MM-DD.

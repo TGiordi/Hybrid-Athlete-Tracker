@@ -1,7 +1,7 @@
 // Reporte PDF del período, dibujado directamente con jsPDF (texto real, tablas y gráficos vectoriales).
 // Incluye sesiones con notas y cambios del coach, volumen, detalle por ejercicio (con el tiempo de cada uno),
 // recorridos y otros entrenamientos. Tres modos: para imprimir (fondo blanco), claro u oscuro.
-import { byExercise, bestOf, weeklyVolume, weeklyKm, summary, fmtExTime } from './stats.js';
+import { byExercise, bestOf, weeklyVolume, weeklyKm, summary, fmtExTime, unitOf, topSetText } from './stats.js';
 import { fmtDuration, fmtKg, setsSummary, describeChange } from './data.js';
 import { fmtKm, fmtKmh, fmtPace, fmtHms } from './activity.js';
 import { nativePlugin, isNative } from './native.js';
@@ -256,12 +256,9 @@ function draw(p, { logs, sessions, activities, range, email }) {
       p.need(10 + (pts.length > 1 ? 50 : 0) + 10 + startRows * 5.5); // título, gráfico y el comienzo de la tabla juntos
       p.y += 2;
       p.h3(ex.name);
-      p.line(pts, { unit: ex.type === 'tiempo' ? 's' : 'kg' });
-      p.table([{ label: 'Fecha', w: 16 }, { label: 'Series', w: 50 }, { label: ex.type === 'tiempo' ? 'Mejor tiempo' : 'Mejor serie', w: 20 }, { label: 'Tiempo', w: 14, align: 'right', muted: true }],
-        ex.days.map((d) => {
-          const top = ex.type === 'tiempo' ? `${bestOf(ex, d)} s` : (() => { const s = d.sets.reduce((a, x) => (x.weight > a.weight ? x : a), d.sets[0]); return `${fmtKg(s.weight)} kg × ${s.reps}`; })();
-          return [dmy(d.date), setsSummary(ex.type, d.sets), top, fmtExTime(d.dur) || '—'];
-        }), { size: 8 });
+      p.line(pts, { unit: unitOf(ex) });
+      p.table([{ label: 'Fecha', w: 16 }, { label: 'Series', w: 50 }, { label: unitOf(ex) === 's' ? 'Mejor tiempo' : 'Mejor serie', w: 20 }, { label: 'Tiempo', w: 14, align: 'right', muted: true }],
+        ex.days.map((d) => [dmy(d.date), setsSummary(ex.type, d.sets), topSetText(ex, d), fmtExTime(d.dur) || '—']), { size: 8 });
     });
   }
 

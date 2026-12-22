@@ -73,7 +73,7 @@ export const setRestOverride = (name, sec) => update((s) => { s.restOverride[nam
 export const addToPlan = (item) => update((s) => { if (!s.plan.some((p) => p.name === item.name)) s.plan.push(item); });
 
 // Guarda las series de un ejercicio. Reemplaza lo que hubiera de ese ejercicio en el día de la sesión.
-// sets: [{ n, weight, reps }] para carga o [{ n, seconds }] para cronometrados.
+// sets: [{ n, weight, reps }] para carga o [{ n, seconds, weight? }] para cronometrados.
 export async function saveExercise(name, { type = 'carga', sets = [] }) {
   const now = Date.now();
   const session = await update((s) => {
@@ -88,7 +88,7 @@ export async function saveExercise(name, { type = 'carga', sets = [] }) {
     exercise_name: name,
     exercise_type: type,
     set_number: set.n,
-    weight: type === 'tiempo' ? 0 : Number(set.weight) || 0,
+    weight: Number(set.weight) || 0, // también en series por tiempo (isometrías con peso)
     reps: type === 'tiempo' ? 0 : parseInt(set.reps, 10) || 0,
     time_seconds: type === 'tiempo' ? parseInt(set.seconds, 10) || 0 : 0,
     exercise_duration: durationSec,

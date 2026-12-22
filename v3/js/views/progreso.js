@@ -6,7 +6,7 @@ import { kvGet, kvSet } from '../store.js';
 import { enqueue } from '../sync.js';
 import { fmtDuration, fmtKg, setsSummary, describeChange } from '../data.js';
 import { fmtKm, fmtHms } from '../activity.js';
-import { periodRange, loadPeriod, byExercise, bestOf, weeklyVolume, weeklyKm, summary, lineChart, barChart, bindChartTips, firstRecordDate, fmtExTime } from '../stats.js';
+import { periodRange, loadPeriod, byExercise, bestOf, weeklyVolume, weeklyKm, summary, lineChart, barChart, bindChartTips, firstRecordDate, fmtExTime, unitOf, topSetText } from '../stats.js';
 import { selectButton, pickOption } from './picker.js';
 import { buildReport } from '../report.js';
 import { openSheet } from './status.js';
@@ -96,14 +96,14 @@ export async function renderProgreso(root, { user }) {
     if (!exName || !exercises.some((e) => e.name === exName)) exName = exercises[0]?.name || '';
     const ex = exercises.find((e) => e.name === exName);
     const dayLong = (iso) => new Date(`${iso}T12:00`).toLocaleDateString('es-AR', { weekday: 'short', day: 'numeric', month: 'long' });
-    const topSet = (d) => (ex.type === 'tiempo' ? `${bestOf(ex, d)} s` : (() => { const t = d.sets.reduce((a, x) => (x.weight > a.weight ? x : a), d.sets[0]); return `${fmtKg(t.weight)} kg × ${t.reps}`; })());
+    const topSet = (d) => topSetText(ex, d);
     const points = ex ? ex.days.map((d) => ({ x: d.date, y: bestOf(ex, d), tip: `${dayLong(d.date)}\nMejor serie: ${topSet(d)}\n${d.sets.length} series${d.dur ? `, ${fmtExTime(d.dur)} en el ejercicio` : ''}` })) : [];
     const durs = ex ? ex.days.map((d) => d.dur).filter(Boolean) : [];
     const timeLine = durs.length ? `Tiempo en el ejercicio: ${fmtExTime(Math.round(durs.reduce((a, b) => a + b, 0) / durs.length))} de promedio, ${fmtExTime(durs[durs.length - 1])} la última vez.` : '';
     let record = '';
     if (ex && points.length) {
       const best = ex.days.reduce((a, d) => (bestOf(ex, d) > bestOf(ex, a) ? d : a), ex.days[0]);
-      const top = ex.type === 'tiempo' ? `${bestOf(ex, best)} s` : (() => { const s = best.sets.reduce((a, x) => (x.weight > a.weight ? x : a), best.sets[0]); return `${fmtKg(s.weight)} kg × ${s.reps}`; })();
+      const top = topSetText(ex, best);
       record = `Mejor marca del período: ${top} el ${new Date(`${best.date}T12:00`).toLocaleDateString('es-AR', { day: 'numeric', month: 'long' })}`;
     }
     const weekOf = (iso) => `Semana del ${new Date(`${iso}T12:00`).toLocaleDateString('es-AR', { day: 'numeric', month: 'long' })}`;
@@ -127,8 +127,8 @@ export async function renderProgreso(root, { user }) {
         <h2 class="h2">Evolución por ejercicio</h2>
         ${exercises.length ? `
           <div class="field"><span>Ejercicio</span>${selectButton('ex', exName, 'Ejercicio')}</div>
-          <p class="muted small">${ex?.type === 'tiempo' ? 'Mejor tiempo de cada sesión, en segundos' : 'Peso de la mejor serie de cada sesión, en kg'}. Tocá un punto para ver el detalle.</p>
-          ${lineChart(points, { unit: ex?.type === 'tiempo' ? 's' : 'kg' })}
+          <p class="muted small">${ex && unitOf(ex) === 's' ? 'Mejor tiempo de cada sesión, en segundos' : 'Peso de la mejor serie de cada sesión, en kg'}. Tocá un punto para ver el detalle.</p>
+          ${lineChart(points, { unit: ex ? unitOf(ex) : 'kg' })}
           <p class="small">${esc(record)}</p>
           ${timeLine ? `<p class="small">${esc(timeLine)}</p>` : ''}` : '<p class="muted">No hay series en este período.</p>'}
       </section>

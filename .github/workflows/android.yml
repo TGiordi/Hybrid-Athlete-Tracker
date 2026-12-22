@@ -96,10 +96,20 @@ jobs:
         working-directory: android-app/android
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon --stacktrace
+          set -o pipefail
+          ./gradlew assembleRelease --no-daemon 2>&1 | tee build.log
           mkdir -p ../../dist
           cp app/build/outputs/apk/release/app-release.apk ../../dist/HAT.apk
           ls -la ../../dist
+
+      # Si la compilación falla, los errores quedan como anotaciones visibles del run.
+      - name: Mostrar errores de compilación
+        if: failure() && github.event_name != 'schedule'
+        working-directory: android-app/android
+        run: |
+          if [ -f build.log ]; then
+            grep -E "error:|\.java:[0-9]+|What went wrong|Execution failed|> " build.log | head -25 | while IFS= read -r line; do echo "::error::${line}"; done
+          fi
 
       - name: Publicar en Releases
         if: github.event_name != 'schedule'

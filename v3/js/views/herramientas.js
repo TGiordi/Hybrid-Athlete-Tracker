@@ -4,9 +4,10 @@ import { esc, CHEV, toast } from '../ui.js';
 import { getThemeSetting, setThemeSetting } from '../theme.js';
 import { canInstall, promptInstall } from '../install.js';
 import { scheduleAlarm } from '../native.js';
+import { askProfile } from './coach.js';
 import { soundSettings, setSoundSettings, playSound, unlockAudio } from '../sound.js';
 import { enqueue } from '../sync.js';
-import { loadRoutine, saveRoutineDay, DAY_KEYS, newId, normDay, parseTarget } from '../data.js';
+import { loadRoutine, saveRoutineDay, DAY_KEYS, newId, normDay, parseTarget, loadAthleteProfile } from '../data.js';
 import { openSheet } from './status.js';
 
 const ICO_TIMER = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13.5" r="7.5"></circle><path d="M12 13.5V9.5M9.5 2.5h5M12 2.5V6M18.5 6.5l1.5-1.5"></path></svg>';
@@ -49,6 +50,7 @@ export async function renderHerramientas(root, { user }) {
         ${row({ title: 'Editar la rutina', hint: 'Días, entrada en calor, ejercicios y superseries', href: '#/rutina' })}
         ${row({ title: 'Rutinas guardadas', hint: 'Guardá la rutina actual o cargá una anterior', action: 'saved' })}
         ${row({ title: 'Armar una rutina con el coach', hint: 'Contale tu objetivo', href: '#/coach' })}
+        ${row({ title: 'Tus datos para el coach', hint: 'Altura, peso, edad y experiencia, para sugerirte pesos', action: 'profile' })}
       </ul>
     </section>
 
@@ -72,7 +74,7 @@ export async function renderHerramientas(root, { user }) {
         <button type="button" class="btn btn-pill" data-test="restEnd">Fin del descanso</button>
         <button type="button" class="btn btn-pill" data-test="record">Récord</button>
       </div>
-      ${native ? `<p class="muted small">El fin del descanso suena como una notificación de HAT: baja la música mientras suena y vibra aunque el celular esté en silencio o bloqueado. El volumen es el de notificaciones del celular.</p>
+      ${native ? `<p class="muted small">El fin del descanso suena como una alarma de HAT, también con el celular bloqueado: baja la música mientras suena y vibra. Usa el volumen de alarmas del celular; en silencio o en "solo vibrar", solo vibra.</p>
       <button type="button" class="btn btn-outline btn-block" id="test-alarm">Probar el aviso en 5 segundos</button>
       <p class="muted small">Tocalo y bloqueá el celular para ver cómo te va a avisar en el gimnasio.</p>`
         : '<p class="muted small">En el navegador, con el celular bloqueado puede no sonar. En la app de Android avisa con una notificación.</p>'}
@@ -130,6 +132,7 @@ export async function renderHerramientas(root, { user }) {
   root.querySelector('[data-action="install"]')?.addEventListener('click', promptInstall);
   root.querySelector('[data-action="support"]')?.addEventListener('click', () => openSupport(user));
   root.querySelector('[data-action="saved"]')?.addEventListener('click', () => openSaved(user));
+  root.querySelector('[data-action="profile"]')?.addEventListener('click', async () => askProfile(user, await loadAthleteProfile(user.id)));
 
   const countEl = root.querySelector('#ai-count');
   try {
