@@ -67,7 +67,11 @@ async function render() {
   });
   shownHash = location.hash;
   noteNavigation(location.hash);
-  const root = document.getElementById('view');
+  // Cada pantalla arranca con un contenedor nuevo: así los toques que escuchaba la pantalla anterior
+  // (o un dibujo repetido de la misma) no quedan enganchados y se disparan dos veces.
+  const old = document.getElementById('view');
+  const root = old.cloneNode(false);
+  old.replaceWith(root);
   window.scrollTo(0, 0);
   try {
     const result = await ROUTES[route](root, { route, user: currentUser });

@@ -28,12 +28,13 @@ import com.getcapacitor.annotation.PermissionCallback;
 )
 public class HatAlarmPlugin extends Plugin {
 
-    static PendingIntent firePending(Context ctx, int id, String title, String body, int flags) {
+    static PendingIntent firePending(Context ctx, int id, String title, String body, boolean duck, int flags) {
         Intent i = new Intent(ctx, HatAlarmReceiver.class);
         i.setAction("io.github.tgiordi.hat.ALARM_" + id);
         i.putExtra("id", id);
         i.putExtra("title", title);
         i.putExtra("body", body);
+        i.putExtra("duck", duck);
         return PendingIntent.getBroadcast(ctx, id, i, flags | PendingIntent.FLAG_IMMUTABLE);
     }
 
@@ -54,9 +55,10 @@ public class HatAlarmPlugin extends Plugin {
         }
         String title = call.getString("title", "HAT");
         String body = call.getString("body", "");
+        boolean duck = Boolean.TRUE.equals(call.getBoolean("duck", true));
         Context ctx = getContext();
         AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
-        PendingIntent fire = firePending(ctx, id, title, body, PendingIntent.FLAG_UPDATE_CURRENT);
+        PendingIntent fire = firePending(ctx, id, title, body, duck, PendingIntent.FLAG_UPDATE_CURRENT);
         String mode = "alarm_clock";
         try {
             am.setAlarmClock(new AlarmManager.AlarmClockInfo(at, openApp(ctx, id)), fire);
@@ -80,7 +82,7 @@ public class HatAlarmPlugin extends Plugin {
         }
         Context ctx = getContext();
         AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
-        PendingIntent fire = firePending(ctx, id, "", "", PendingIntent.FLAG_NO_CREATE);
+        PendingIntent fire = firePending(ctx, id, "", "", true, PendingIntent.FLAG_NO_CREATE);
         if (fire != null) {
             am.cancel(fire);
             fire.cancel();

@@ -9,6 +9,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.media.AudioAttributes;
+import android.media.AudioDeviceInfo;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.media.MediaPlayer;
@@ -23,7 +24,11 @@ import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** Suena la alarma: baja el resto del audio, reproduce el sonido de HAT dos veces, vibra y avisa. */
+/**
+ * Suena la alarma: reproduce el sonido de HAT dos veces, vibra y avisa.
+ * Usa el mismo canal de audio que las indicaciones de un GPS: con auriculares suena solo en los auriculares
+ * y sin auriculares por el parlante; las demás apps bajan el volumen un momento (si se eligió "Bajar la música").
+ */
 public class HatAlarmReceiver extends BroadcastReceiver {
 
     static final String CHANNEL = "hat-alarma";
@@ -34,10 +39,11 @@ public class HatAlarmReceiver extends BroadcastReceiver {
         int id = intent.getIntExtra("id", 1);
         String title = intent.getStringExtra("title");
         String body = intent.getStringExtra("body");
+        boolean duck = intent.getBooleanExtra("duck", true);
         final PendingResult pending = goAsync();
         showNotification(ctx, id, title == null ? "HAT" : title, body == null ? "" : body);
         vibrate(ctx);
-        playSound(ctx, pending);
+        playSound(ctx, pending, duck);
     }
 
     static void ensureChannel(Context ctx) {
@@ -87,27 +93,45 @@ public class HatAlarmReceiver extends BroadcastReceiver {
         v.vibrate(VibrationEffect.createWaveform(pattern, -1), attrs);
     }
 
-    static void playSound(Context ctx, final PendingResult pending) {
+    // Auriculares con cable, USB o Bluetooth conectados.
+    static boolean headphonesConnected(AudioManager am) {
+        for (AudioDeviceInfo d : am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+            int t = d.getType();
+            if (t == AudioDeviceInfo.TYPE_WIRED_HEADSET || t == AudioDeviceInfo.TYPE_WIRED_HEADPHONES
+                    || t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || t == AudioDeviceInfo.TYPE_USB_HEADSET
+                    || (Build.VERSION.SDK_INT >= 31 && (t == AudioDeviceInfo.TYPE_BLE_HEADSET || t == AudioDeviceInfo.TYPE_BLE_SPEAKER))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static void playSound(Context ctx, final PendingResult pending, boolean duck) {
         final AtomicBoolean finished = new AtomicBoolean(false);
         final AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
-        // En silencio o en "solo vibrar" no suena: alcanza con la vibración.
-        if (am == null || am.getRingerMode() != AudioManager.RINGER_MODE_NORMAL) {
+        if (am == null) {
+            pending.finish();
+            return;
+        }
+        // Sin auriculares y con el celular en silencio o "solo vibrar": no suena, alcanza con la vibración.
+        if (!headphonesConnected(am) && am.getRingerMode() != AudioManager.RINGER_MODE_NORMAL) {
             pending.finish();
             return;
         }
         final AudioAttributes attrs = new AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ALARM)
+                .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                 .build();
-        // Pide el audio "por un momento, que los demás bajen el volumen": la música se baja y vuelve sola.
-        final AudioFocusRequest focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+        // "Bajar la música": se pide el audio por un momento dejando que los demás sigan más bajo.
+        final AudioFocusRequest focus = duck ? new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
                 .setAudioAttributes(attrs)
+                .setWillPauseWhenDucked(false)
                 .setOnAudioFocusChangeListener(change -> { })
-                .build();
-        am.requestAudioFocus(focus);
+                .build() : null;
+        if (focus != null) am.requestAudioFocus(focus);
         final Runnable done = () -> {
             if (finished.compareAndSet(false, true)) {
-                am.abandonAudioFocusRequest(focus);
+                if (focus != null) am.abandonAudioFocusRequest(focus);
                 pending.finish();
             }
         };

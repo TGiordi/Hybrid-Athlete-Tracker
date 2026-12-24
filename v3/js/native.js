@@ -80,7 +80,10 @@ export async function scheduleAlarm(id, atMs, title, body) {
   const ha = await hatAlarm();
   if (ha) {
     if (atMs <= Date.now() + 300) { await cancelAlarm(id); return false; }
-    try { await ha.plugin.schedule({ id, at: Math.round(atMs), title, body }); } catch { return false; }
+    // "Bajar la música" (por defecto) o "Sonar encima", según Herramientas › Sonidos.
+    let duck = true;
+    try { duck = JSON.parse(localStorage.getItem('hat_sonido') || '{}').mix !== 'encima'; } catch { /* por defecto baja */ }
+    try { await ha.plugin.schedule({ id, at: Math.round(atMs), title, body, duck }); } catch { return false; }
     // Sin permiso de notificaciones igual suena y vibra; solo no se ve el cartel.
     return true;
   }

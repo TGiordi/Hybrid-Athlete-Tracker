@@ -219,26 +219,40 @@ export const setTempChanges = (userId, date, day, changes) => kvSet(`cambios_${u
 
 // Últimas series y mejor marca de cada ejercicio, para "La vez pasada" y los récords.
 // Devuelve { [nombre]: { date, sets: [...], bestWeight, bestSeconds } }
+// Clave para reconocer el mismo ejercicio aunque cambien mayúsculas, tildes o signos
+// ("Press Inclinado con Barra" = "Press inclinado con barra").
+export const exerciseKey = (name) => String(name || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .replace(/^\s*(superserie|circuito[^:]*)\s*:\s*/, '').replace(/[^a-z0-9]+/g, ' ').trim();
+
 export async function loadHistory(userId, names) {
   const cacheKey = `historial_${userId}`;
   const cached = (await kvGet(cacheKey)) || {};
   if (!names.length) return cached;
   try {
+    // Se traen las últimas series y se agrupan por ejercicio sin importar cómo esté escrito el nombre.
     const { data, error } = await supabase.from('workout_logs')
       .select('exercise_name, weight, reps, time_seconds, set_number, log_date')
-      .eq('user_id', userId).in('exercise_name', names)
+      .eq('user_id', userId)
       .order('log_date', { ascending: false }).order('set_number', { ascending: true })
-      .limit(1000);
+      .limit(3000);
     if (error) throw error;
     const out = { ...cached };
-    for (const name of names) out[name] = { date: null, sets: [], bestWeight: 0, bestSeconds: 0 };
+    const byKey = new Map();
+    for (const name of names) {
+      out[name] = { date: null, sets: [], bestWeight: 0, bestSeconds: 0 };
+      const k = exerciseKey(name);
+      if (!byKey.has(k)) byKey.set(k, []);
+      byKey.get(k).push(out[name]);
+    }
     for (const row of data || []) {
-      const h = out[row.exercise_name];
-      if (!h) continue;
-      if (!h.date) h.date = row.log_date;
-      if (row.log_date === h.date) h.sets.push({ n: row.set_number, weight: Number(row.weight) || 0, reps: row.reps || 0, seconds: row.time_seconds || 0 });
-      h.bestWeight = Math.max(h.bestWeight, Number(row.weight) || 0);
-      h.bestSeconds = Math.max(h.bestSeconds, row.time_seconds || 0);
+      const targets = byKey.get(exerciseKey(row.exercise_name));
+      if (!targets) continue;
+      for (const h of targets) {
+        if (!h.date) h.date = row.log_date;
+        if (row.log_date === h.date) h.sets.push({ n: row.set_number, weight: Number(row.weight) || 0, reps: row.reps || 0, seconds: row.time_seconds || 0 });
+        h.bestWeight = Math.max(h.bestWeight, Number(row.weight) || 0);
+        h.bestSeconds = Math.max(h.bestSeconds, row.time_seconds || 0);
+      }
     }
     await kvSet(cacheKey, out);
     return out;

@@ -3,6 +3,7 @@ import { supabase } from './config.js';
 import { kvGet, kvSet } from './store.js';
 import { loadActivities } from './activity.js';
 import { localDate } from './session.js';
+import { exerciseKey } from './data.js';
 
 // Supabase devuelve como máximo 1000 filas por consulta: se pide por páginas.
 async function fetchAll(build, pageSize = 1000) {
@@ -81,8 +82,11 @@ export function fmtExTime(sec) {
 export function byExercise(logs) {
   const map = new Map();
   for (const l of logs) {
-    if (!map.has(l.exercise_name)) map.set(l.exercise_name, { name: l.exercise_name, type: l.exercise_type === 'tiempo' ? 'tiempo' : 'carga', days: new Map() });
-    const ex = map.get(l.exercise_name);
+    // El mismo ejercicio aunque cambien mayúsculas o tildes; se muestra con el nombre más reciente.
+    const key = exerciseKey(l.exercise_name);
+    if (!map.has(key)) map.set(key, { name: l.exercise_name, type: l.exercise_type === 'tiempo' ? 'tiempo' : 'carga', days: new Map() });
+    const ex = map.get(key);
+    ex.name = l.exercise_name;
     if (!ex.days.has(l.log_date)) ex.days.set(l.log_date, []);
     ex.days.get(l.log_date).push({ n: l.set_number, weight: Number(l.weight) || 0, reps: l.reps || 0, seconds: l.time_seconds || 0, dur: l.exercise_duration || 0 });
   }

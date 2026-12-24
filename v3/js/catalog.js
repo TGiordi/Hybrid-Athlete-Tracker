@@ -37,7 +37,7 @@ export function prepare(e) {
 
 // Variantes que cambian el ejercicio: si el catálogo las nombra y el usuario no, baja la coincidencia.
 const MODS = new Set(['lateral', 'inclinado', 'inclinada', 'declinado', 'sentado', 'parado', 'acostado', 'frontal', 'invertido', 'inverso', 'supino', 'toalla', 'pelota', 'bosu', 'banda', 'smith', 'brazo', 'pierna', 'rodilla', 'variante']);
-const CONFLICTS = [['abierto', 'cerrado'], ['abierto', 'supino'], ['inclinado', 'declinado'], ['inclinada', 'declinado'], ['sentado', 'parado'], ['sentado', 'acostado'], ['parado', 'acostado'], ['barra', 'mancuerna'], ['mancuerna', 'polea'], ['barra', 'polea']];
+const CONFLICTS = [['abierto', 'cerrado'], ['abierto', 'supino'], ['inclinado', 'declinado'], ['inclinada', 'declinado'], ['sentado', 'parado'], ['sentado', 'acostado'], ['parado', 'acostado'], ['barra', 'mancuerna'], ['mancuerna', 'polea'], ['barra', 'polea'], ['hombro', 'tricep'], ['hombro', 'bicep'], ['hombro', 'pecho']];
 
 // Busca la mejor coincidencia para un nombre escrito por el usuario. Devuelve null si no hay una confiable.
 export function bestMatch(catalog, name) {

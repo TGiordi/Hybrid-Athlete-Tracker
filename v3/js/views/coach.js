@@ -45,7 +45,8 @@ export async function callCoach(body) {
 }
 
 const SEX = { hombre: 'Hombre', mujer: 'Mujer', otro: 'Prefiero no decir' };
-const EXPERIENCE = { nuevo: 'Recién empiezo', menos_1: 'Menos de 1 año', '1_3': 'De 1 a 3 años', mas_3: 'Más de 3 años' };
+// Experiencia con cada ejercicio (no con el entrenamiento en general).
+const EX_EXP = { nunca: 'Nunca lo hice', alguna: 'Alguna vez', seguido: 'Lo hago seguido' };
 
 export function profileText(pr) {
   if (!pr) return '';
@@ -55,11 +56,10 @@ export function profileText(pr) {
     age ? `${age} años` : '',
     pr.height_cm ? `${pr.height_cm} cm` : '',
     pr.weight_kg ? `${pr.weight_kg} kg` : '',
-    pr.experience ? (pr.experience === 'nuevo' ? 'recién empieza a entrenar con pesas' : `entrena con pesas hace ${EXPERIENCE[pr.experience].toLowerCase().replace('de 1 a 3 años', 'entre 1 y 3 años')}`) : '',
     pr.notes ? `lesiones o molestias: ${pr.notes}` : '',
   ].filter(Boolean).join(', ');
 }
-const profileComplete = (pr) => Boolean(pr && pr.height_cm && pr.weight_kg && pr.birth_year && pr.experience);
+const profileComplete = (pr) => Boolean(pr && pr.height_cm && pr.weight_kg && pr.birth_year);
 
 // Formulario corto con lo que el coach necesita para sugerir pesos. Devuelve el perfil guardado o null.
 export function askProfile(user, current = null) {
@@ -76,25 +76,67 @@ export function askProfile(user, current = null) {
       </div>
       <label class="field">Año de nacimiento<input class="input" id="pr-y" type="number" inputmode="numeric" min="1920" max="2020" value="${pr.birth_year ?? ''}" placeholder="2002"></label>
       <div class="field"><span>Sexo</span><div class="chips-wrap" id="pr-sex">${chips('sex', SEX, pr.sex)}</div></div>
-      <div class="field"><span>¿Hace cuánto entrenás con pesas?</span><div class="chips-wrap" id="pr-exp">${chips('exp', EXPERIENCE, pr.experience)}</div></div>
       <label class="field">Lesiones o molestias (opcional)<input class="input" id="pr-n" maxlength="500" value="${esc(pr.notes || '')}" placeholder="Ej.: tendinitis en las rodillas"></label>
       <button type="button" class="btn btn-primary btn-block" data-ok>Guardar</button>`, { labelledBy: 'pr-title', onClose: () => resolve(saved) });
     let sex = pr.sex || null;
-    let exp = pr.experience || null;
     sheet.el.addEventListener('click', async (e) => {
       const sx = e.target.closest('[data-sex]');
       if (sx) { sex = sx.dataset.sex; sheet.el.querySelectorAll('[data-sex]').forEach((b) => b.setAttribute('aria-pressed', String(b === sx))); return; }
-      const ex = e.target.closest('[data-exp]');
-      if (ex) { exp = ex.dataset.exp; sheet.el.querySelectorAll('[data-exp]').forEach((b) => b.setAttribute('aria-pressed', String(b === ex))); return; }
       if (!e.target.closest('[data-ok]')) return;
       const num = (id) => { const v = parseFloat(String(sheet.el.querySelector(id).value).replace(',', '.')); return Number.isFinite(v) ? v : null; };
-      const values = { height_cm: num('#pr-h'), weight_kg: num('#pr-w'), birth_year: num('#pr-y'), sex, experience: exp, notes: sheet.el.querySelector('#pr-n').value.trim() || null };
+      const values = { height_cm: num('#pr-h'), weight_kg: num('#pr-w'), birth_year: num('#pr-y'), sex, notes: sheet.el.querySelector('#pr-n').value.trim() || null };
       if (!values.height_cm || values.height_cm < 100 || values.height_cm > 250) { toast('Poné tu altura en centímetros, por ejemplo 178.'); return; }
       if (!values.weight_kg || values.weight_kg < 30 || values.weight_kg > 250) { toast('Poné tu peso en kilos, por ejemplo 75.'); return; }
       if (!values.birth_year || values.birth_year < 1920 || values.birth_year > 2020) { toast('Poné tu año de nacimiento, por ejemplo 2002.'); return; }
-      if (!exp) { toast('Elegí hace cuánto entrenás.'); return; }
       saved = await saveAthleteProfile(user.id, values);
       toast('Datos guardados.');
+      sheet.close();
+    });
+  });
+}
+
+// Tope de seguridad para el peso de aproximación, más allá de lo que diga el coach.
+// Con mancuernas el peso es el de una sola.
+export function safeStartKg(kg, { exp, usualKg, bodyKg, name }) {
+  const dumbbell = /mancuerna/i.test(name);
+  const round = (v) => (dumbbell && v < 10 ? Math.floor(v) : Math.floor(v / 2.5) * 2.5);
+  let cap;
+  if (exp === 'seguido' && usualKg > 0) cap = usualKg * 0.7; // aproximación: 70 % de lo que ya usás
+  else if (exp === 'alguna') cap = (dumbbell ? 0.18 : 0.6) * bodyKg;
+  else cap = (dumbbell ? 0.12 : 0.4) * bodyKg; // nunca lo hizo: bien liviano
+  return Math.max(0, round(Math.min(kg, cap)));
+}
+
+// Pregunta, ejercicio por ejercicio, si ya lo hizo y con cuánto. Devuelve la lista o null.
+function askExperience(list) {
+  return new Promise((resolve) => {
+    let result = null;
+    const state = list.map(() => ({ exp: 'nunca', usualKg: null }));
+    const sheet = openSheet(`
+      <h2 id="xp-title">¿Ya hiciste estos ejercicios?</h2>
+      <p class="muted small">Así el coach te sugiere un peso de aproximación a tu medida. Si alguno lo hacés seguido, contale con cuánto.</p>
+      <ul class="xp-list">${list.map((e, i) => `
+        <li class="xp-row">
+          <span class="ex-name">${esc(e.name)}</span>
+          <div class="chips-wrap">${Object.entries(EX_EXP).map(([k, l]) => `<button type="button" class="chip" data-i="${i}" data-xp="${k}" aria-pressed="${k === 'nunca'}">${l}</button>`).join('')}</div>
+          <label class="field xp-kg" data-kgrow="${i}" hidden>¿Con cuántos kilos? (opcional)<input class="input" data-kg="${i}" type="text" inputmode="decimal" placeholder="Ej.: 20"></label>
+        </li>`).join('')}</ul>
+      <button type="button" class="btn btn-primary btn-block" data-ok>Pedirle los pesos al coach</button>`, { labelledBy: 'xp-title', onClose: () => resolve(result) });
+    sheet.el.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-xp]');
+      if (b) {
+        const i = Number(b.dataset.i);
+        state[i].exp = b.dataset.xp;
+        sheet.el.querySelectorAll(`[data-xp][data-i="${i}"]`).forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+        sheet.el.querySelector(`[data-kgrow="${i}"]`).hidden = b.dataset.xp !== 'seguido';
+        return;
+      }
+      if (!e.target.closest('[data-ok]')) return;
+      sheet.el.querySelectorAll('[data-kg]').forEach((inp) => {
+        const v = parseFloat(String(inp.value).replace(',', '.'));
+        state[Number(inp.dataset.kg)].usualKg = Number.isFinite(v) && v > 0 ? v : null;
+      });
+      result = list.map((e, i) => ({ ...e, exp: state[i].exp, usualKg: state[i].exp === 'seguido' ? state[i].usualKg : null }));
       sheet.close();
     });
   });
@@ -114,11 +156,8 @@ export async function openStartWeights(user, { exercises = null, onSaved, onCred
   let list = exercises || all.filter((e) => !history[e.name]?.sets?.length);
   list = list.filter((e, i, arr) => arr.findIndex((x) => x.name === e.name) === i);
   if (!list.length) { toast('Todos tus ejercicios ya tienen pesos anotados: la app te propone los de la vez pasada.'); return; }
-  // Referencias: lo que ya levanta en otros ejercicios, para calibrar.
-  const refs = names.filter((n) => history[n]?.sets?.length).map((n) => {
-    const top = history[n].sets.reduce((a, x) => (Number(x.weight) > Number(a.weight) ? x : a), history[n].sets[0]);
-    return `${n}: ${fmtKg(top.weight)} kg × ${top.reps || `${top.seconds} s`}`;
-  }).slice(0, 25);
+  const withExp = await askExperience(list);
+  if (!withExp) return;
 
   const sheet = openSheet(`<h2 id="sw-title">Pesos para arrancar</h2><div class="sw-body"><p class="muted" aria-busy="true">El coach está calculando…</p></div>`, { labelledBy: 'sw-title' });
   const body = sheet.el.querySelector('.sw-body');
@@ -127,14 +166,21 @@ export async function openStartWeights(user, { exercises = null, onSaved, onCred
     const { text, remaining } = await callCoach({
       action: 'starting_weights',
       profile: profileText(profile),
-      exercises: list.map((e) => ({ name: e.name, type: e.type, scheme: e.type === 'tiempo' ? `${e.targetSec} s${e.sides === 2 ? ' por lado' : ''}` : e.scheme, sets: e.sets, notes: e.notes || '' })),
-      reference: refs,
+      exercises: withExp.map((e) => ({
+        name: e.name, type: e.type, scheme: e.type === 'tiempo' ? `${e.targetSec} s${e.sides === 2 ? ' por lado' : ''}` : e.scheme, sets: e.sets, notes: e.notes || '',
+        experience: EX_EXP[e.exp], usual_kg: e.usualKg,
+      })),
     });
     if (remaining !== undefined && onCredits) onCredits(remaining);
     const parsed = JSON.parse(text.replace(/^```json\s*|```$/g, ''));
+    const bodyKg = Number(profile.weight_kg) || 70;
     items = (Array.isArray(parsed) ? parsed : parsed.items || []).filter((x) => x && x.name && Number.isFinite(Number(x.kg)))
-      .map((x) => ({ name: String(x.name), kg: Math.max(0, Math.round(Number(x.kg) * 2) / 2), note: String(x.note || '') }))
-      .filter((x) => list.some((e) => e.name === x.name));
+      .map((x) => {
+        const ex = withExp.find((e) => e.name === String(x.name));
+        if (!ex) return null;
+        const kg = safeStartKg(Number(x.kg), { exp: ex.exp, usualKg: ex.usualKg, bodyKg, name: ex.name });
+        return { name: ex.name, kg, note: String(x.note || '').slice(0, 120) };
+      }).filter(Boolean);
     if (!items.length) throw new Error('El coach no pudo sugerir pesos. Probá de nuevo.');
   } catch (err) {
     body.innerHTML = `<p>${esc(err.message || 'No se pudo hablar con el coach.')}</p><button type="button" class="btn btn-ghost btn-block" data-close>Cerrar</button>`;
@@ -142,7 +188,7 @@ export async function openStartWeights(user, { exercises = null, onSaved, onCred
     return;
   }
   body.innerHTML = `
-    <p class="muted small">Calculados con tus datos (${esc(profileText(profile))}). Son para la primera serie: si te resulta muy fácil o muy pesado, ajustalo ahí mismo. Podés cambiar cualquier número antes de guardar.</p>
+    <p class="muted small">Son pesos de aproximación para la primera serie, calculados con tus datos (${esc(profileText(profile))}). Si te resulta muy fácil, subí de a poco: 2,5 kg por serie (1 kg en mancuernas livianas) hasta que cueste sin perder la técnica. Podés cambiar cualquier número antes de guardar.</p>
     <ul class="sw-list">${items.map((x, i) => `
       <li class="sw-row"><div class="grow"><span class="ex-name">${esc(x.name)}</span>${x.note ? `<span class="ex-meta">${esc(x.note)}</span>` : ''}</div>
         <label class="sw-kg"><input class="input" type="text" inputmode="decimal" data-i="${i}" value="${fmtKg(x.kg)}" aria-label="Kilos para ${esc(x.name)}"><span>kg</span></label></li>`).join('')}</ul>

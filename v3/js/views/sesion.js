@@ -195,7 +195,7 @@ export async function renderSesion(root, { user }) {
       <section class="section card pad set-card" aria-label="Serie actual">
         <p class="set-title">${complete ? `Listo: ${done.length} de ${ex.sets} series` : `Serie ${setNow} de ${ex.sets}`}</p>
         ${!done.length && !prev?.sets?.length ? (ex.suggestedKg != null
-          ? `<p class="suggest muted small">Peso para arrancar que sugirió el coach: <strong>${fmtKg(ex.suggestedKg)} kg</strong>. Si te resulta muy fácil o muy pesado, ajustalo.</p>`
+          ? `<p class="suggest muted small">Peso de aproximación que sugirió el coach: <strong>${fmtKg(ex.suggestedKg)} kg</strong>. Si te resulta muy fácil, subí de a poco (2,5 kg por serie) hasta que cueste sin perder la técnica.</p>`
           : `<button type="button" class="link-btn suggest" id="ask-weight">Primera vez con este ejercicio: pedile al coach un peso para arrancar</button>`) : ''}
         ${input}
       </section>
