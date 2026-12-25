@@ -1,7 +1,7 @@
 // Sesión en curso: series con kg y reps (o tiempo), descanso a la vista y orden libre de ejercicios.
 import { esc, toast, flash } from '../ui.js';
 import { tap } from '../native.js';
-import { Timer, formatClock } from '../timer.js';
+import { Timer, formatClock, view as timerView } from '../timer.js';
 import { playSound, unlockAudio } from '../sound.js';
 import { getActiveSession, saveExercise, setCurrent, setRestOverride } from '../session.js';
 import { loadHistory, saveRestPreference, fmtKg, fmtRest, setsSummary, groupMembers } from '../data.js';
@@ -19,6 +19,26 @@ let rest = null;
 let work = null;
 let restUi = null;
 let workUi = null;
+
+// El temporizador de la serie es uno solo para toda la app. Se anota de qué ejercicio es y, si termina
+// mientras estás en otra pantalla (por ejemplo, el cronómetro), queda pendiente y se guarda al volver.
+const OWNER_KEY = 'hat_serie_de';
+const PENDING_KEY = 'hat_serie_pendiente';
+const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+const lsSet = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* nada */ } };
+function markPendingWork(secs) {
+  const owner = lsGet(OWNER_KEY);
+  if (owner) lsSet(PENDING_KEY, JSON.stringify({ owner, secs }));
+  lsSet(OWNER_KEY, null);
+}
+function takePendingWork(name) {
+  try {
+    const p = JSON.parse(lsGet(PENDING_KEY) || 'null');
+    if (!p || p.owner !== name) return null;
+    lsSet(PENDING_KEY, null);
+    return p.secs;
+  } catch { lsSet(PENDING_KEY, null); return null; }
+}
 const cue = { rest10: false, ready: null };
 
 let timersReady = null;
@@ -49,7 +69,11 @@ async function createSessionTimers() {
       if (workUi) workUi(v);
     },
     onPhase: (phase, prev) => { if (phase === 'running' && prev === 'ready') playSound('go'); },
-    onDone: (v) => { playSound('restEnd', v); if (workUi && workUi.done) workUi.done(); },
+    onDone: (v) => {
+      playSound('restEnd', v);
+      if (workUi && workUi.done) workUi.done();
+      else markPendingWork(Math.round(v.durationMs / 1000)); // estabas en otra pantalla: se guarda al volver
+    },
   });
   await Promise.all([rest.restore(), work.restore()]);
 }
@@ -137,7 +161,7 @@ export async function renderSesion(root, { user }) {
     const setRows = Array.from({ length: Math.max(ex.sets, done.length + (complete ? 0 : 1)) }, (_, i) => {
       const s = done[i];
       const now = !s && i === done.length;
-      const value = s ? (timed ? `${Number(s.weight) > 0 ? `${fmtKg(s.weight)} kg × ` : ''}${s.seconds} s${ex.sides === 2 ? ' por lado' : ''}` : `${fmtKg(s.weight)} kg × ${s.reps}`) : (now ? 'Ahora' : 'Pendiente');
+      const value = s ? (timed ? `${Number(s.weight) > 0 ? `${fmtKg(s.weight)} kg × ` : ''}${s.seconds} s${ex.sides === 2 ? ' por lado' : ''}` : (Number(s.weight) > 0 || ex.usesWeight !== false ? `${fmtKg(s.weight)} kg × ${s.reps}` : `${s.reps} reps`)) : (now ? 'Ahora' : 'Pendiente');
       return s
         ? `<li><button type="button" class="set-row done${justSaved && justSaved.name === ex.name && justSaved.n === i + 1 ? ' just-saved' : ''}" data-edit="${i}" aria-label="Editar serie ${i + 1}: ${esc(value)}"><span>Serie ${i + 1}</span><span class="v">${esc(value)}</span></button></li>`
         : `<li><div class="set-row${now ? ' now' : ''}"><span>Serie ${i + 1}</span><span class="v">${value}</span></div></li>`;
@@ -148,12 +172,17 @@ export async function renderSesion(root, { user }) {
         <div class="stepper kg-inline">
           <label class="big-num small-num"><input class="num-input" id="kg" type="text" inputmode="decimal" value="${fmtKg(kg)}" aria-label="Kilos"><span class="unit">kg</span></label>
           <div class="stepper-row"><button type="button" class="btn step" data-kg="-2.5" aria-label="Bajar 2,5 kg">−2,5</button><button type="button" class="btn step" data-kg="2.5" aria-label="Subir 2,5 kg">+2,5</button></div>
-          <p class="muted tiny center">Con el peso del cuerpo, dejalo en 0.</p>
         </div>`;
+    const weighted = ex.usesWeight !== false;
+    if (!weighted) kg = 0;
+    const sidesNote = ex.sides === 2 ? (timed
+      ? `<div class="side-note" role="note"><strong>De los dos lados</strong>
+        <span>Cada serie es un lado y después el otro. Tocá Empezar para el primer lado; cuando termina el tiempo, cambiá de lado y tocá Empezar otra vez. La serie se guarda al terminar el segundo lado.</span></div>`
+      : `<div class="side-note" role="note"><strong>De los dos lados</strong>
+        <span>En cada serie hacé las repeticiones de un lado y después las del otro. Anotá las de un lado.</span></div>`) : '';
     const input = timed ? `
-      ${ex.sides === 2 ? `<div class="side-note" role="note"><strong>De los dos lados</strong>
-        <span>Cada serie es un lado y después el otro. Tocá Empezar para el primer lado; cuando termina el tiempo, cambiá de lado y tocá Empezar otra vez. La serie se guarda al terminar el segundo lado.</span></div>` : ''}
-      ${kgStepper}
+      ${sidesNote}
+      ${weighted ? kgStepper : ''}
       <div class="work">
         ${ex.sides === 2 ? `<p class="side-step"><span class="${side.first == null ? 'on' : 'ok'}">Lado 1</span><span class="${side.first == null ? '' : 'on'}">Lado 2</span></p>` : ''}
         <div class="work-clock" aria-live="polite"><span class="work-prep" hidden></span><span class="work-time">${formatClock(ex.targetSec * 1000)}</span><span class="muted small work-sub">objetivo ${ex.targetSec} s</span></div>
@@ -164,11 +193,12 @@ export async function renderSesion(root, { user }) {
         <button type="button" class="btn btn-primary btn-block" id="work-main">Empezar</button>
         <button type="button" class="btn btn-outline btn-block" id="work-save" hidden></button>
       </div>` : `
-      <div class="steppers">
-        <div class="stepper">
+      ${sidesNote}
+      <div class="steppers${weighted ? '' : ' single'}">
+        ${weighted ? `<div class="stepper">
           <label class="big-num"><input class="num-input" id="kg" type="text" inputmode="decimal" value="${fmtKg(kg)}" aria-label="Kilos"><span class="unit">kg</span></label>
           <div class="stepper-row"><button type="button" class="btn step" data-kg="-2.5" aria-label="Bajar 2,5 kg">−2,5</button><button type="button" class="btn step" data-kg="2.5" aria-label="Subir 2,5 kg">+2,5</button></div>
-        </div>
+        </div>` : ''}
         <div class="stepper">
           <label class="big-num"><input class="num-input" id="reps" type="text" inputmode="numeric" value="${reps}" aria-label="Repeticiones"><span class="unit">reps</span></label>
           <div class="stepper-row"><button type="button" class="btn step" data-reps="-1" aria-label="Una repetición menos">−1</button><button type="button" class="btn step" data-reps="1" aria-label="Una repetición más">+1</button></div>
@@ -194,9 +224,11 @@ export async function renderSesion(root, { user }) {
       </section>
       <section class="section card pad set-card" aria-label="Serie actual">
         <p class="set-title">${complete ? `Listo: ${done.length} de ${ex.sets} series` : `Serie ${setNow} de ${ex.sets}`}</p>
-        ${!done.length && !prev?.sets?.length ? (ex.suggestedKg != null
+        ${weighted && !done.length && !prev?.sets?.length ? (ex.suggestedKg != null
           ? `<p class="suggest muted small">Peso de aproximación que sugirió el coach: <strong>${fmtKg(ex.suggestedKg)} kg</strong>. Si te resulta muy fácil, subí de a poco (2,5 kg por serie) hasta que cueste sin perder la técnica.</p>`
-          : `<button type="button" class="link-btn suggest" id="ask-weight">Primera vez con este ejercicio: pedile al coach un peso para arrancar</button>`) : ''}
+          : `<button type="button" class="btn btn-outline btn-block ask-weight" id="ask-weight">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4z"></path><path d="M18 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"></path></svg>
+              <span>Primera vez con este ejercicio: pedile al coach un peso para arrancar</span></button>`) : ''}
         ${input}
       </section>
       <section class="section">
@@ -235,9 +267,9 @@ export async function renderSesion(root, { user }) {
     $('#coach-adj')?.addEventListener('click', () => openAdjust(user));
 
     const kgIn = $('#kg');
-    const readKg = () => { const v = parseFloat(String(kgIn.value).replace(',', '.')); kg = Number.isFinite(v) && v >= 0 ? Math.round(v * 100) / 100 : 0; };
-    kgIn.addEventListener('change', () => { readKg(); kgIn.value = fmtKg(kg); });
-    kgIn.addEventListener('focus', () => kgIn.select());
+    const readKg = () => { if (!kgIn) { kg = 0; return; } const v = parseFloat(String(kgIn.value).replace(',', '.')); kg = Number.isFinite(v) && v >= 0 ? Math.round(v * 100) / 100 : 0; };
+    kgIn?.addEventListener('change', () => { readKg(); kgIn.value = fmtKg(kg); });
+    kgIn?.addEventListener('focus', () => kgIn.select());
     root.querySelectorAll('[data-kg]').forEach((b) => b.addEventListener('click', () => { readKg(); kg = Math.max(0, kg + Number(b.dataset.kg)); kgIn.value = fmtKg(kg); }));
     readKgNow = readKg;
     $('#ask-weight')?.addEventListener('click', () => openStartWeights(user, {
@@ -339,17 +371,43 @@ export async function renderSesion(root, { user }) {
       setSide(ex, null);
       await addSet(ex, { seconds: first != null ? Math.min(first, secs) : secs, weight: kg });
     };
-    workUi.done = async () => { await finishPart(Math.round(work.state.durationMs / 1000)); };
+    const owner = () => lsGet(OWNER_KEY);
+    const setOwner = (name) => lsSet(OWNER_KEY, name || null);
+    workUi.done = async () => {
+      if (owner() && owner() !== ex.name) { await work.reset(); setOwner(null); return; } // era de otro ejercicio
+      setOwner(null);
+      await finishPart(Math.round(work.state.durationMs / 1000));
+    };
+    const refresh = () => { if (workUi) workUi(timerView(work.state, Date.now())); };
+    // −5 s / +5 s: antes de empezar cambia el objetivo; en marcha o en pausa, suma o resta al tiempo que queda.
     root.querySelectorAll('[data-target]').forEach((b) => b.addEventListener('click', async () => {
-      if (work.state.phase !== 'idle') return;
-      target = Math.max(5, target + Number(b.dataset.target));
-      ex.targetSec = target;
-      await work.setDuration(target * 1000);
+      const d = Number(b.dataset.target);
+      const ph = work.state.phase;
+      if (ph === 'idle' || ph === 'done') {
+        target = Math.max(5, target + d);
+        ex.targetSec = target;
+        if (ph === 'done') await work.reset();
+        await work.setDuration(target * 1000);
+      } else if (ph === 'ready') {
+        // En el 3-2-1 todavía no corre: se cambia el tiempo que va a contar.
+        target = Math.max(5, target + d);
+        ex.targetSec = target;
+        await work.apply({ ...work.state, durationMs: target * 1000, endsAt: work.state.readyEndsAt + target * 1000 });
+      } else {
+        if (d < 0 && timerView(work.state, Date.now()).remainingMs <= 5000) return;
+        target = Math.max(5, target + d);
+        ex.targetSec = target;
+        const prevDur = work.state.durationMs;
+        await work.adjust(d * 1000);
+        // La duración total cambia lo mismo que lo sumado, así el tiempo hecho sigue bien contado.
+        await work.apply({ ...work.state, durationMs: Math.max(1000, prevDur + d * 1000) });
+      }
+      refresh();
     }));
     main.addEventListener('click', async () => {
       unlockAudio();
       const ph = work.state.phase;
-      if (ph === 'idle' || ph === 'done') { await rest.reset(); await work.start(target * 1000); }
+      if (ph === 'idle' || ph === 'done') { setOwner(ex.name); await rest.reset(); await work.start(target * 1000); }
       else if (ph === 'running' || ph === 'ready') await work.pause();
       else if (ph === 'paused') await work.resume();
     });
@@ -357,7 +415,11 @@ export async function renderSesion(root, { user }) {
       const secs = elapsedSecs(work.state.phase === 'paused' ? { durationMs: work.state.durationMs, remainingMs: work.state.remainingMs } : { durationMs: 0, remainingMs: 0 });
       await finishPart(secs);
     });
-    if (work.state.phase === 'idle') work.setDuration(target * 1000);
+    // Si el tiempo terminó mientras estabas en otra pantalla (por ejemplo, el cronómetro), la serie se guarda ahora.
+    const pending = takePendingWork(ex.name);
+    if (pending != null) finishPart(pending);
+    else if (work.state.phase === 'idle') work.setDuration(target * 1000).then(refresh);
+    else if (work.state.phase === 'done' && owner() === ex.name) workUi.done();
   }
 
   async function addSet(ex, values) {

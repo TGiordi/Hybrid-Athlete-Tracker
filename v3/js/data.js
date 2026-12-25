@@ -49,7 +49,9 @@ function normalizeExercise(row) {
     youtubeUrl: row.has_video && row.youtube_url ? row.youtube_url : '',
     notes: row.notes || '',
     // De los dos lados: cada serie es un lado y después el otro (plancha lateral, Copenhague).
-    sides: /por lado|cada lado/i.test(row.target_reps || '') ? 2 : 1,
+    sides: /por lado|cada lado|por pierna|por brazo/i.test(row.target_reps || '') ? 2 : 1,
+    // Si lleva peso. Sin dato: los de carga sí; los de tiempo no, salvo las isometrías.
+    usesWeight: row.uses_weight ?? (row.exercise_type !== 'tiempo' || /isometr/i.test(row.exercise_name || '')),
     suggestedKg: row.suggested_weight != null ? Number(row.suggested_weight) : null,
   };
 }
@@ -163,6 +165,7 @@ export async function saveRoutineDay(userId, day, { title, warmup, exercises, re
       superset_group: group,
       notes: ex.notes || null,
       suggested_weight: ex.suggestedKg ?? null,
+      uses_weight: ex.usesWeight ?? null,
     };
   });
   await enqueue({ kind: 'upsert', table: 'routine_warmups', rows: [{ user_id: userId, day_of_week: day, title: title || null, items: warmup, updated_at: new Date().toISOString() }], onConflict: 'user_id,day_of_week', label: 'Rutina' });
@@ -339,6 +342,7 @@ export function setsSummary(type, sets) {
     return sets.map((s) => fmtSecs(s.seconds)).join(', ');
   }
   const kgs = [...new Set(sets.map((s) => s.weight))];
+  if (kgs.length === 1 && !Number(kgs[0])) return `${sets.map((s) => s.reps).join(', ')} reps`; // sin peso
   if (kgs.length === 1) return `${fmtKg(kgs[0])} kg × ${sets.map((s) => s.reps).join(', ')}`;
   return sets.map((s) => `${fmtKg(s.weight)}×${s.reps}`).join(', ');
 }

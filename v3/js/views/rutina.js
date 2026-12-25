@@ -124,7 +124,7 @@ export async function renderRutina(root, { user }) {
         <div class="edit-form">
           <label class="field">Nombre<input class="input" data-f="name" value="${esc(ex.name)}" placeholder="Ej.: Press inclinado con barra"></label>
           <div class="segmented" role="radiogroup" aria-label="Tipo">
-            <button type="button" role="radio" data-type="carga" aria-checked="${ex.type !== 'tiempo'}">Con peso y reps</button>
+            <button type="button" role="radio" data-type="carga" aria-checked="${ex.type !== 'tiempo'}">Con repeticiones</button>
             <button type="button" role="radio" data-type="tiempo" aria-checked="${ex.type === 'tiempo'}">Con tiempo</button>
           </div>
           <div class="two">
@@ -135,6 +135,8 @@ export async function renderRutina(root, { user }) {
           </div>
           ${ex.type === 'tiempo' ? `<button type="button" class="keep" data-sides aria-pressed="${ex.sides === 2}"><span class="box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></span>
             <span>De los dos lados (cada serie es un lado y después el otro, como la plancha lateral)</span></button>` : ''}
+          <button type="button" class="keep" data-weight aria-pressed="${ex.usesWeight !== false}"><span class="box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></span>
+            <span>Lleva peso (desmarcalo en ejercicios con el peso del cuerpo, como saltos o planchas)</span></button>
           <div class="field"><span>Descanso${ex.group && links[i] ? ' (en superserie se usa el del último ejercicio)' : ''}</span>
             <div class="rest-chips wide" role="radiogroup" aria-label="Descanso">
               ${REST_OPTIONS.map((s) => `<button type="button" role="radio" class="chip" data-rest="${s}" aria-checked="${ex.restSec === s}">${s ? fmtRest(s) : 'Sin'}</button>`).join('')}
@@ -221,6 +223,7 @@ export async function renderRutina(root, { user }) {
     root.querySelectorAll('[data-f]').forEach((inp) => inp.addEventListener('change', () => draw()));
     root.querySelectorAll('[data-type]').forEach((b) => b.addEventListener('click', () => {
       const ex = state.exercises[open];
+      if (ex.type !== b.dataset.type) ex.usesWeight = b.dataset.type === 'carga'; // al cambiar de tipo, el peso vuelve a lo habitual
       ex.type = b.dataset.type;
       if (ex.type === 'tiempo' && !ex.targetSec) ex.targetSec = 45;
       if (ex.type === 'carga' && !ex.scheme) ex.scheme = '10 reps';
@@ -228,6 +231,7 @@ export async function renderRutina(root, { user }) {
       draw();
     }));
     root.querySelectorAll('[data-rest]').forEach((b) => b.addEventListener('click', () => { state.exercises[open].restSec = Number(b.dataset.rest); dirty = true; draw(); }));
+    root.querySelector('[data-weight]')?.addEventListener('click', () => { const ex = state.exercises[open]; ex.usesWeight = ex.usesWeight === false; dirty = true; draw(); });
     root.querySelector('[data-sides]')?.addEventListener('click', () => { const ex = state.exercises[open]; ex.sides = ex.sides === 2 ? 1 : 2; dirty = true; draw(); });
     root.querySelectorAll('[data-img]').forEach((b) => b.addEventListener('click', async () => {
       const ex = state.exercises[Number(b.dataset.img)];

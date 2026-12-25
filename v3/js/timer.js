@@ -184,7 +184,7 @@ export class Timer {
   // Mantiene la pantalla encendida mientras corre, para que el aviso no se pierda.
   async syncWakeLock() {
     const want = ['ready', 'running'].includes(this.state.phase) && document.visibilityState === 'visible';
-    if (isNative()) { if (want !== this.nativeAwake) { this.nativeAwake = want; keepAwake(want); } return; }
+    if (isNative()) { if (want !== this.nativeAwake) { this.nativeAwake = want; keepAwake(want, this.key); } return; }
     try {
       if (want && !this.wakeLock && 'wakeLock' in navigator) {
         this.wakeLock = await navigator.wakeLock.request('screen');

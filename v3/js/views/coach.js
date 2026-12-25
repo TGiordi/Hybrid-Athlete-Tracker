@@ -154,7 +154,7 @@ export async function openStartWeights(user, { exercises = null, onSaved, onCred
   const names = [...new Set(all.map((e) => e.name))];
   const history = await loadHistory(user.id, names);
   let list = exercises || all.filter((e) => !history[e.name]?.sets?.length);
-  list = list.filter((e, i, arr) => arr.findIndex((x) => x.name === e.name) === i);
+  list = list.filter((e, i, arr) => e.usesWeight !== false && arr.findIndex((x) => x.name === e.name) === i); // solo los que llevan peso
   if (!list.length) { toast('Todos tus ejercicios ya tienen pesos anotados: la app te propone los de la vez pasada.'); return; }
   const withExp = await askExperience(list);
   if (!withExp) return;

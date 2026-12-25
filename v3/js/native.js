@@ -112,10 +112,17 @@ export async function cancelAlarm(id) {
 export function prepareAlarms() { if (isNative()) hatAlarm().then((ha) => { if (!ha) ensureChannel(); }); }
 
 // ---------- Pantalla encendida ----------
-export async function keepAwake(on) {
+// Cada temporizador pide la pantalla con su nombre; se apaga recién cuando ninguno la necesita.
+// (Antes, al terminar el cronómetro se apagaba aunque siguiera corriendo la serie.)
+const awakeHolders = new Set();
+export async function keepAwake(on, who = 'app') {
+  const before = awakeHolders.size > 0;
+  if (on) awakeHolders.add(who); else awakeHolders.delete(who);
+  const after = awakeHolders.size > 0;
+  if (before === after) return true;
   const ka = plugin('KeepAwake');
   if (!ka) return false;
-  try { await (on ? ka.keepAwake() : ka.allowSleep()); return true; } catch { return false; }
+  try { await (after ? ka.keepAwake() : ka.allowSleep()); return true; } catch { return false; }
 }
 
 // ---------- Enlaces externos ----------
