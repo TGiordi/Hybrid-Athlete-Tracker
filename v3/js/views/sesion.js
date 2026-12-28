@@ -4,7 +4,7 @@ import { tap } from '../native.js';
 import { Timer, formatClock, view as timerView } from '../timer.js';
 import { playSound, unlockAudio } from '../sound.js';
 import { getActiveSession, saveExercise, setCurrent, setRestOverride } from '../session.js';
-import { loadHistory, saveRestPreference, fmtKg, fmtRest, setsSummary, groupMembers } from '../data.js';
+import { loadHistory, saveRestPreference, fmtKg, fmtRest, setsSummary, groupMembers, isHandExercise, saveSides } from '../data.js';
 import { openSheet } from './status.js';
 import { openGuide } from './guia.js';
 import { openAdjust, openStartWeights } from './coach.js';
@@ -174,17 +174,25 @@ export async function renderSesion(root, { user }) {
           <div class="stepper-row"><button type="button" class="btn step" data-kg="-2.5" aria-label="Bajar 2,5 kg">−2,5</button><button type="button" class="btn step" data-kg="2.5" aria-label="Subir 2,5 kg">+2,5</button></div>
         </div>`;
     const weighted = ex.usesWeight !== false;
+    // Con las manos: elegís si va con las dos a la vez o una y después la otra (queda guardado en la rutina).
+    const hands = isHandExercise(ex.name) ? `
+      <div class="hands"><span class="muted small" id="hands-title">Cómo lo hacés</span>
+        <div class="segmented" role="radiogroup" aria-labelledby="hands-title">
+          <button type="button" role="radio" data-hands="1" aria-checked="${ex.sides !== 2}">Las dos manos a la vez</button>
+          <button type="button" role="radio" data-hands="2" aria-checked="${ex.sides === 2}">Una mano y después la otra</button>
+        </div></div>` : '';
     if (!weighted) kg = 0;
+    const handWord = isHandExercise(ex.name);
     const sidesNote = ex.sides === 2 ? (timed
-      ? `<div class="side-note" role="note"><strong>De los dos lados</strong>
-        <span>Cada serie es un lado y después el otro. Tocá Empezar para el primer lado; cuando termina el tiempo, cambiá de lado y tocá Empezar otra vez. La serie se guarda al terminar el segundo lado.</span></div>`
-      : `<div class="side-note" role="note"><strong>De los dos lados</strong>
-        <span>En cada serie hacé las repeticiones de un lado y después las del otro. Anotá las de un lado.</span></div>`) : '';
+      ? `<div class="side-note" role="note"><strong>${handWord ? 'Una mano y después la otra' : 'De los dos lados'}</strong>
+        <span>Cada serie es ${handWord ? 'una mano y después la otra' : 'un lado y después el otro'}. Tocá Empezar para ${handWord ? 'la primera mano' : 'el primer lado'}; cuando termina el tiempo, cambiá ${handWord ? 'de mano' : 'de lado'} y tocá Empezar otra vez. La serie se guarda al terminar ${handWord ? 'la segunda' : 'el segundo lado'}.</span></div>`
+      : `<div class="side-note" role="note"><strong>${handWord ? 'Una mano y después la otra' : 'De los dos lados'}</strong>
+        <span>En cada serie hacé las repeticiones ${handWord ? 'con una mano y después con la otra. Anotá las de una mano.' : 'de un lado y después las del otro. Anotá las de un lado.'}</span></div>`) : '';
     const input = timed ? `
-      ${sidesNote}
+      ${hands}${sidesNote}
       ${weighted ? kgStepper : ''}
       <div class="work">
-        ${ex.sides === 2 ? `<p class="side-step"><span class="${side.first == null ? 'on' : 'ok'}">Lado 1</span><span class="${side.first == null ? '' : 'on'}">Lado 2</span></p>` : ''}
+        ${ex.sides === 2 ? `<p class="side-step"><span class="${side.first == null ? 'on' : 'ok'}">${handWord ? 'Mano 1' : 'Lado 1'}</span><span class="${side.first == null ? '' : 'on'}">${handWord ? 'Mano 2' : 'Lado 2'}</span></p>` : ''}
         <div class="work-clock" aria-live="polite"><span class="work-prep" hidden></span><span class="work-time">${formatClock(ex.targetSec * 1000)}</span><span class="muted small work-sub">objetivo ${ex.targetSec} s</span></div>
         <div class="stepper-row">
           <button type="button" class="btn step" data-target="-5" aria-label="5 segundos menos">−5 s</button>
@@ -193,7 +201,7 @@ export async function renderSesion(root, { user }) {
         <button type="button" class="btn btn-primary btn-block" id="work-main">Empezar</button>
         <button type="button" class="btn btn-outline btn-block" id="work-save" hidden></button>
       </div>` : `
-      ${sidesNote}
+      ${hands}${sidesNote}
       <div class="steppers${weighted ? '' : ' single'}">
         ${weighted ? `<div class="stepper">
           <label class="big-num"><input class="num-input" id="kg" type="text" inputmode="decimal" value="${fmtKg(kg)}" aria-label="Kilos"><span class="unit">kg</span></label>
@@ -272,6 +280,16 @@ export async function renderSesion(root, { user }) {
     kgIn?.addEventListener('focus', () => kgIn.select());
     root.querySelectorAll('[data-kg]').forEach((b) => b.addEventListener('click', () => { readKg(); kg = Math.max(0, kg + Number(b.dataset.kg)); kgIn.value = fmtKg(kg); }));
     readKgNow = readKg;
+    root.querySelectorAll('[data-hands]').forEach((b) => b.addEventListener('click', async () => {
+      const sides = Number(b.dataset.hands);
+      if (sides === ex.sides) return;
+      if (timed && !['idle', 'done'].includes(work.state.phase)) { toast('Terminá o cancelá el tiempo antes de cambiar.'); return; }
+      readKg();
+      setSide(ex, null);
+      await saveSides(user.id, ex, sides);
+      tap('LIGHT');
+      draw();
+    }));
     $('#ask-weight')?.addEventListener('click', () => openStartWeights(user, {
       exercises: [ex],
       onSaved: (list) => {
@@ -337,6 +355,7 @@ export async function renderSesion(root, { user }) {
     const save = $('#work-save');
     let target = ex.targetSec;
     let lastPrep = null;
+    const unit = isHandExercise(ex.name) ? 'mano' : 'lado';
 
     const elapsedSecs = (v) => Math.round((v.durationMs - v.remainingMs) / 1000);
     workUi = (v) => {
@@ -350,11 +369,11 @@ export async function renderSesion(root, { user }) {
       time.textContent = formatClock(v.phase === 'idle' ? target * 1000 : v.remainingMs);
       sub.textContent = ready ? '' : v.phase === 'paused' ? 'En pausa' : `objetivo ${target} s`;
       const second = ex.sides === 2 && sideOf(ex).first != null;
-      const startLabel = ex.sides === 2 ? (second ? 'Empezar lado 2' : 'Empezar lado 1') : 'Empezar';
+      const startLabel = ex.sides === 2 ? (second ? `Empezar ${unit} 2` : `Empezar ${unit} 1`) : 'Empezar';
       main.textContent = { idle: startLabel, ready: 'Cancelar', running: 'Pausar', paused: 'Seguir', done: startLabel }[v.phase];
       const secs = elapsedSecs(v);
       save.hidden = v.phase !== 'paused' || secs <= 0;
-      save.textContent = ex.sides === 2 && !second ? `Terminar el lado 1 con ${secs} s` : `Guardar serie con ${secs} s`;
+      save.textContent = ex.sides === 2 && !second ? `Terminar ${unit === 'mano' ? 'la mano' : 'el lado'} 1 con ${secs} s` : `Guardar serie con ${secs} s`;
     };
     // Termina un tramo: en ejercicios de un lado se guarda; en los de dos lados, el primero espera al segundo.
     const finishPart = async (secs) => {
@@ -363,7 +382,7 @@ export async function renderSesion(root, { user }) {
       if (ex.sides === 2 && sideOf(ex).first == null) {
         setSide(ex, secs);
         tap('MEDIUM');
-        flash('Lado 1 listo. Cambiá de lado');
+        flash(unit === 'mano' ? 'Mano 1 lista. Cambiá de mano' : 'Lado 1 listo. Cambiá de lado');
         draw();
         return;
       }

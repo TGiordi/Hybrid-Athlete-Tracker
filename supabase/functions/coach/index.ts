@@ -71,6 +71,15 @@ serve(async (req) => {
       const list = JSON.stringify(exercises).slice(0, 9000);
       const sysPrompt = `Sos el coach de la app HAT. Datos del usuario: ${profile}. Sugerí un PESO DE APROXIMACIÓN para la PRIMERA serie de cada uno de estos ejercicios: ${list}. En cada ejercicio, "experience" es la experiencia del usuario con ESE ejercicio y "usual_kg" el peso que usa si lo hace seguido. Reglas, sin excepciones: 1) Si nunca lo hizo, un peso muy liviano para aprender la técnica (en máquinas y poleas, de las primeras placas; con barra, la barra sola o apenas más; con mancuernas, livianas). 2) Si lo hizo alguna vez, liviano. 3) Si lo hace seguido y dio usual_kg, alrededor del 60 % de usual_kg; si no dio el peso, liviano. 4) Ante la duda, siempre más liviano: es mejor que le sobre a que se lesione. El usuario va a ir subiendo de a poco desde ahí. 5) Con mancuernas, el peso es el de UNA mancuerna. 6) Si es con el peso del cuerpo, poné 0. 7) En isometrías por tiempo, un peso liviano que pueda sostener ese tiempo. 8) Si menciona lesiones, tenelas en cuenta y bajá todavía más. Redondeá a múltiplos de 2,5 kg (o 1 kg en mancuernas livianas). Devolvé ÚNICAMENTE un array JSON con esta forma: [{"name": "nombre exacto del ejercicio", "kg": 10, "note": "consejo muy breve en español rioplatense, máximo 12 palabras"}].`;
       geminiPayload = { contents: [{ parts: [{ text: sysPrompt }] }], generationConfig: { responseMimeType: "application/json" } };
+    } else if (body.action === "explain_exercise") {
+      // Explica cómo se hace un ejercicio, para cuando no hay imagen ni un video que sirva.
+      const ex = body.exercise && typeof body.exercise === "object" ? body.exercise : null;
+      const name = String(ex?.name ?? "").trim().slice(0, 120);
+      if (!name) throw new Error("Falta el nombre del ejercicio.");
+      const info = JSON.stringify(ex).slice(0, 1500);
+      const profile = String(body.profile ?? "").slice(0, 600);
+      const sysPrompt = `Sos el coach de la app HAT, experto en biomecánica. Explicale al usuario cómo se hace este ejercicio, como si estuvieras al lado en el gimnasio: ${info}. ${profile ? `Datos del usuario: ${profile}.` : ""} Respondé en español rioplatense (voseo), claro y concreto, sin introducción ni despedida, en Markdown simple, con estas partes y en este orden, cada título en negrita en su propia línea: **Para qué sirve** (una oración), **Cómo te ponés** (2 o 3 pasos), **El movimiento** (3 a 5 pasos cortos, numerados), **Respiración** (una oración), **Errores comunes** (2 o 3 puntos), **Si te molesta** (una o dos oraciones sobre cómo hacerlo más fácil o cuándo frenar; si el usuario tiene lesiones o molestias, tenelas en cuenta). Si el ejercicio es "de los dos lados", aclará cómo cambiar de lado. Si es por tiempo, decí qué posición sostener. Máximo 220 palabras. Si no sabés con certeza qué ejercicio es por el nombre, explicá la versión más común y decilo en una oración al principio.`;
+      geminiPayload = { contents: [{ parts: [{ text: sysPrompt }] }] };
     } else {
       throw new Error("Acción desconocida.");
     }

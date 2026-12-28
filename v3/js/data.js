@@ -49,7 +49,7 @@ function normalizeExercise(row) {
     youtubeUrl: row.has_video && row.youtube_url ? row.youtube_url : '',
     notes: row.notes || '',
     // De los dos lados: cada serie es un lado y después el otro (plancha lateral, Copenhague).
-    sides: /por lado|cada lado|por pierna|por brazo/i.test(row.target_reps || '') ? 2 : 1,
+    sides: /por lado|cada lado|por pierna|por brazo|por mano/i.test(row.target_reps || '') ? 2 : 1,
     // Si lleva peso. Sin dato: los de carga sí; los de tiempo no, salvo las isometrías.
     usesWeight: row.uses_weight ?? (row.exercise_type !== 'tiempo' || /isometr/i.test(row.exercise_name || '')),
     suggestedKg: row.suggested_weight != null ? Number(row.suggested_weight) : null,
@@ -137,6 +137,30 @@ const uuid = () => (crypto.randomUUID ? crypto.randomUUID()
     return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
   }));
 export const newId = uuid;
+
+// Ejercicios que se hacen con las manos: se pueden hacer con las dos a la vez o una y después la otra.
+export const isHandExercise = (name) => /pinza|agarre|\bmanos?\b|muñeca|dedos?\b|pulgar|antebrazo|granjero|farmer|grip/i.test(String(name || ''));
+
+// "15 reps" ↔ "15 por lado", para los ejercicios con repeticiones.
+export function schemeWithSides(scheme, sides) {
+  const s = String(scheme || '10 reps');
+  if (sides === 2) return /por lado|cada lado|por pierna|por brazo|por mano/i.test(s) ? s : (/reps?\b/i.test(s) ? s.replace(/reps?\b/i, 'por lado') : `${s} por lado`);
+  return s.replace(/\s*(por lado|cada lado|por pierna|por brazo|por mano)/i, ' reps').replace(/reps\s+reps/i, 'reps').trim();
+}
+
+// Cambia si un ejercicio va de los dos lados y lo guarda en la rutina.
+export async function saveSides(userId, ex, sides) {
+  ex.sides = sides;
+  if (ex.type !== 'tiempo') ex.scheme = schemeWithSides(ex.scheme, sides);
+  if (!ex.routineId) return;
+  const target = targetText(ex);
+  await enqueue({ kind: 'update', table: 'user_routines', values: { target_reps: target }, eq: { id: ex.routineId, user_id: userId }, label: 'Lados' });
+  const cacheKey = `rutina_${userId}`;
+  const cached = await kvGet(cacheKey);
+  if (!cached) return;
+  for (const list of Object.values(cached.byDay)) for (const e of list) if (e.routineId === ex.routineId) { e.sides = sides; e.scheme = ex.scheme; }
+  await kvSet(cacheKey, cached);
+}
 
 // Texto que entiende también la versión anterior de la app: "8-10 reps - 90s rest".
 export function targetText(ex) {

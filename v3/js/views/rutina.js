@@ -1,7 +1,7 @@
 // Editar rutina: nombre del día, entrada en calor y ejercicios (series, reps o tiempo,
 // descanso, imagen del catálogo, orden y superseries).
 import { esc, toast } from '../ui.js';
-import { DAY_KEYS, DAY_NAMES, DAY_SHORT, dayIndex, loadRoutine, saveRoutineDay, fmtRest, newId } from '../data.js';
+import { DAY_KEYS, DAY_NAMES, DAY_SHORT, dayIndex, loadRoutine, saveRoutineDay, fmtRest, newId, isHandExercise, schemeWithSides } from '../data.js';
 import { loadCatalog, findFor, byId } from '../catalog.js';
 import { pickFromCatalog } from './guia.js';
 import { openSheet } from './status.js';
@@ -133,8 +133,8 @@ export async function renderRutina(root, { user }) {
               ? `<label class="field">Segundos por serie<input class="input" data-f="targetSec" type="number" inputmode="numeric" min="5" max="3600" value="${ex.targetSec}"></label>`
               : `<label class="field">Repeticiones<input class="input" data-f="scheme" value="${esc(ex.scheme)}" placeholder="Ej.: 8-10 reps"></label>`}
           </div>
-          ${ex.type === 'tiempo' ? `<button type="button" class="keep" data-sides aria-pressed="${ex.sides === 2}"><span class="box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></span>
-            <span>De los dos lados (cada serie es un lado y después el otro, como la plancha lateral)</span></button>` : ''}
+          ${ex.type === 'tiempo' || isHandExercise(ex.name) ? `<button type="button" class="keep" data-sides aria-pressed="${ex.sides === 2}"><span class="box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></span>
+            <span>${isHandExercise(ex.name) ? 'Una mano y después la otra (si no lo marcás, es con las dos manos a la vez)' : 'De los dos lados (cada serie es un lado y después el otro, como la plancha lateral)'}</span></button>` : ''}
           <button type="button" class="keep" data-weight aria-pressed="${ex.usesWeight !== false}"><span class="box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></span>
             <span>Lleva peso (desmarcalo en ejercicios con el peso del cuerpo, como saltos o planchas)</span></button>
           <div class="field"><span>Descanso${ex.group && links[i] ? ' (en superserie se usa el del último ejercicio)' : ''}</span>
@@ -232,7 +232,12 @@ export async function renderRutina(root, { user }) {
     }));
     root.querySelectorAll('[data-rest]').forEach((b) => b.addEventListener('click', () => { state.exercises[open].restSec = Number(b.dataset.rest); dirty = true; draw(); }));
     root.querySelector('[data-weight]')?.addEventListener('click', () => { const ex = state.exercises[open]; ex.usesWeight = ex.usesWeight === false; dirty = true; draw(); });
-    root.querySelector('[data-sides]')?.addEventListener('click', () => { const ex = state.exercises[open]; ex.sides = ex.sides === 2 ? 1 : 2; dirty = true; draw(); });
+    root.querySelector('[data-sides]')?.addEventListener('click', () => {
+      const ex = state.exercises[open];
+      ex.sides = ex.sides === 2 ? 1 : 2;
+      if (ex.type !== 'tiempo') ex.scheme = schemeWithSides(ex.scheme, ex.sides);
+      dirty = true; draw();
+    });
     root.querySelectorAll('[data-img]').forEach((b) => b.addEventListener('click', async () => {
       const ex = state.exercises[Number(b.dataset.img)];
       const picked = await pickFromCatalog(ex.name);

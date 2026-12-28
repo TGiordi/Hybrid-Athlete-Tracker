@@ -2,8 +2,54 @@
 import { esc, toast } from '../ui.js';
 import { loadCatalog, findFor, search, svgMarkup } from '../catalog.js';
 import { openExternal } from '../native.js';
-import { saveCatalogChoice } from '../data.js';
+import { saveCatalogChoice, loadAthleteProfile, exerciseKey } from '../data.js';
+import { kvGet, kvSet } from '../store.js';
 import { openSheet } from './status.js';
+import { callCoach, miniMarkdown, profileText } from './coach.js';
+
+const SPARK = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4z"></path><path d="M18 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"></path></svg>';
+const explainKey = (name) => `explica_${exerciseKey(name)}`;
+
+// El coach explica el ejercicio con palabras. Se guarda en el celular para no gastar créditos cada vez.
+async function openExplanation(ex, entry, { userId, fresh = false } = {}) {
+  const key = explainKey(ex.name);
+  const sheet = openSheet(`<h2 id="explain-title">${esc(ex.name)}</h2><p class="muted small">Explicación del coach</p><div class="explain-body coach-text"><p class="muted">El coach está armando la explicación…</p></div>`, { labelledBy: 'explain-title' });
+  const body = sheet.el.querySelector('.explain-body');
+  let saved = fresh ? null : await kvGet(key).catch(() => null);
+  if (!saved) {
+    try {
+      let profile = '';
+      try { profile = profileText(userId ? await loadAthleteProfile(userId) : null); } catch { /* sin datos */ }
+      const { text, remaining } = await callCoach({
+        action: 'explain_exercise', profile,
+        exercise: {
+          name: ex.name, type: ex.type === 'tiempo' ? 'por tiempo' : 'con repeticiones',
+          scheme: ex.type === 'tiempo' ? `${ex.targetSec} s` : ex.scheme,
+          sides: ex.sides === 2 ? 'de los dos lados (un lado y después el otro)' : 'a la vez',
+          weight: ex.usesWeight === false ? 'sin peso' : 'con peso',
+          notes: ex.notes || '',
+          similar: entry ? { name: entry.name, equipment: entry.equipment, muscles: entry.muscles } : null,
+        },
+      });
+      if (!text.trim()) throw new Error('El coach no respondió. Probá de nuevo.');
+      saved = { text, at: Date.now() };
+      kvSet(key, saved).catch(() => {});
+      if (remaining !== undefined && remaining !== '∞') toast(`Te quedan ${remaining} créditos del coach.`);
+    } catch (err) {
+      body.innerHTML = `<p>${esc(err.message || 'No se pudo hablar con el coach.')}</p><div class="guide-actions"><button type="button" class="btn btn-ghost btn-block" data-close>Cerrar</button></div>`;
+      body.querySelector('[data-close]').addEventListener('click', sheet.close);
+      return;
+    }
+  }
+  body.innerHTML = `${miniMarkdown(saved.text)}
+    <p class="muted tiny">Lo explica el coach con inteligencia artificial. Si algo te duele, frená y consultalo con quien te entrena.</p>
+    <div class="guide-actions">
+      <button type="button" class="btn btn-outline btn-block" data-again>Pedir otra explicación (usa un crédito)</button>
+      <button type="button" class="btn btn-ghost btn-block" data-close>Cerrar</button>
+    </div>`;
+  body.querySelector('[data-close]').addEventListener('click', sheet.close);
+  body.querySelector('[data-again]').addEventListener('click', () => { sheet.close(); openExplanation(ex, entry, { userId, fresh: true }); });
+}
 
 async function figures(entry) {
   const labels = entry.img.length > 1 ? ['Posición inicial', 'Posición final'] : ['Posición'];
@@ -33,21 +79,24 @@ export async function openGuide(ex, { userId, onChange } = {}) {
   body.innerHTML = entry
     ? `${entry.name.toLowerCase() !== ex.name.toLowerCase() ? `<p class="muted small">Imagen: ${esc(entry.name)}</p>` : ''}
        ${await figures(entry)}${guideBody(entry)}`
-    : `<p>Este ejercicio no tiene imagen en el catálogo. Buscalo en YouTube para ver cómo se hace.</p>${canChange ? '<p class="muted small">Si encontrás uno parecido en el catálogo, elegilo y queda guardado para la próxima.</p>' : ''}`;
+    : `<p>Este ejercicio no tiene imagen en el catálogo. Buscalo en YouTube o pedile al coach que te lo explique.</p>${canChange ? '<p class="muted small">Si encontrás uno parecido en el catálogo, elegilo y queda guardado para la próxima.</p>' : ''}`;
   // Búsqueda en YouTube con el nombre limpio (sin "Superserie:" ni "Circuito core:").
   const clean = String(ex.name).replace(/^\s*(superserie|circuito[^:]*)\s*:\s*/i, '').trim();
   const query = `${clean || ex.name} ejercicio cómo se hace`;
+  const hasExplain = Boolean(await kvGet(explainKey(ex.name)).catch(() => null));
   const ytSearch = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`;
   body.insertAdjacentHTML('beforeend', `
     <div class="guide-actions">
     <button type="button" class="btn ${entry ? 'btn-outline' : 'btn-primary'} btn-block yt-btn" data-yt>
       <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5.5" width="19" height="13" rx="4"></rect><path d="M10 9.2v5.6l4.8-2.8z" fill="currentColor"></path></svg>
       Buscar en YouTube</button>
+    <button type="button" class="btn btn-outline btn-block coach-btn" data-explain>${SPARK}${hasExplain ? 'Ver la explicación del coach' : 'Que me lo explique el coach'}</button>
     ${canChange ? `<button type="button" class="btn btn-outline btn-block" data-pick>${entry ? 'Cambiar imagen' : 'Elegir del catálogo'}</button>` : ''}
     ${yt ? '<button type="button" class="btn btn-ghost" data-video>Ver el video que tenías cargado</button>' : ''}
     <button type="button" class="btn btn-ghost btn-block" data-close>Cerrar</button>
     </div>`);
   body.querySelector('[data-yt]').addEventListener('click', () => openExternal(ytSearch));
+  body.querySelector('[data-explain]').addEventListener('click', () => { sheet.close(); openExplanation(ex, entry, { userId }); });
   body.querySelector('[data-video]')?.addEventListener('click', () => openExternal(yt));
   body.querySelector('[data-close]').addEventListener('click', sheet.close);
   body.querySelector('[data-pick]')?.addEventListener('click', async () => {
