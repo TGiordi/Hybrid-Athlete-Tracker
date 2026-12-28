@@ -12,6 +12,10 @@ import { getActiveSession, startSession, localDate } from '../session.js';
 import { openSheet } from './status.js';
 import { openGuide } from './guia.js';
 
+const HELP = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M9.6 9.3a2.5 2.5 0 1 1 3.4 2.3c-.7.3-1 .8-1 1.5v.4M12 16.8v.2"></path></svg>';
+// Nombre del ejercicio de la entrada en calor, sin la dosis: "Puente de glúteo, 15" → "Puente de glúteo".
+const warmName = (label) => String(label).split(/,\s|\s[×x]\s?\d|\s\d+\s?[×x]\s?\d/)[0].trim() || String(label);
+
 const ICO = {
   timer: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13.5" r="7.5"></circle><path d="M12 13.5V9.5M10 2.5h4M18.5 6l1.5-1.5"></path></svg>',
   moon: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"></path></svg>',
@@ -82,7 +86,8 @@ export async function renderHoy(root, { user }) {
       ? info.warmup.map((w, i) => {
         const done = !!warmDone[i];
         const label = typeof w === 'string' ? w : w.label;
-        return `<button type="button" class="warm-item" data-warm="${i}" aria-pressed="${done}"><span class="tick">${ICO.check}</span><span>${esc(label)}</span></button>`;
+        return `<div class="warm-row"><button type="button" class="warm-item" data-warm="${i}" aria-pressed="${done}"><span class="tick">${ICO.check}</span><span>${esc(label)}</span></button>
+          <button type="button" class="icon-btn sm warm-help" data-warmhelp="${i}" aria-label="Cómo se hace: ${esc(warmName(label))}">${HELP}</button></div>`;
       }).join('')
       : `<p class="muted small">Todavía no armaste la entrada en calor de este día.</p><a class="link small" href="#/rutina?dia=${dayKey}">Armarla ahora</a>`;
 
@@ -168,6 +173,11 @@ export async function renderHoy(root, { user }) {
       next[i] = !next[i];
       await setWarmupDone(user.id, localDate(date.getTime()), dayKey, next);
       draw();
+    }));
+    root.querySelectorAll('[data-warmhelp]').forEach((b) => b.addEventListener('click', () => {
+      const w = info.warmup[Number(b.dataset.warmhelp)];
+      const label = typeof w === 'string' ? w : w.label;
+      openGuide({ name: warmName(label), type: 'carga', usesWeight: false, scheme: label, notes: `Parte de la entrada en calor: ${label}` }, { userId: user.id });
     }));
     root.querySelector('#order')?.addEventListener('click', () => { ordering = !ordering; draw(); });
     root.querySelectorAll('[data-move]').forEach((b) => b.addEventListener('click', async () => {

@@ -176,6 +176,7 @@ export async function renderRutina(root, { user }) {
       </section>
       <section class="section card pad warm">
         <h2 class="h2">Entrada en calor</h2>
+        <p class="muted small">Un ejercicio por paso, con su dosis después de una coma. Ej.: Puente de glúteo, 15.</p>
         <ul class="warm-edit-list">${warm || '<li class="muted small">Sin pasos todavía.</li>'}</ul>
         <button type="button" class="btn btn-outline" id="warm-add">Agregar paso</button>
         <div class="ideas">${WARMUP_IDEAS.filter((w) => !state.warmup.includes(w)).map((w) => `<button type="button" class="chip" data-idea="${esc(w)}">+ ${esc(w)}</button>`).join('')}</div>

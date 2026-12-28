@@ -285,6 +285,11 @@ button { cursor: pointer; }
 .title-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-top: 4px; }
 .warm { display: flex; flex-direction: column; gap: 4px; border-color: color-mix(in srgb, var(--warm) 35%, var(--line)); }
 .warm .h2 { color: var(--warm); }
+.warm-row { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); }
+.warm-row:last-child { border-bottom: 0; }
+.warm-row .warm-item { flex: 1; min-width: 0; }
+.warm-help { flex: none; color: var(--primary); }
+.warm-help .ico { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
 .warm-item { display: flex; align-items: center; gap: 12px; min-height: var(--tap); padding: 4px 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 15px; text-align: left; }
 .warm-item .tick { width: 24px; height: 24px; flex: none; border-radius: 12px; border: 1.5px solid var(--muted); display: flex; align-items: center; justify-content: center; }
 .warm-item .tick svg { width: 14px; height: 14px; fill: none; stroke: transparent; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
