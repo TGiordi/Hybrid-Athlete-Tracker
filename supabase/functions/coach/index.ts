@@ -80,6 +80,40 @@ serve(async (req) => {
       const profile = String(body.profile ?? "").slice(0, 600);
       const sysPrompt = `Sos el coach de la app HAT, experto en biomecánica. Explicale al usuario cómo se hace este ejercicio, como si estuvieras al lado en el gimnasio: ${info}. ${profile ? `Datos del usuario: ${profile}.` : ""} Respondé en español rioplatense (voseo), claro y concreto, sin introducción ni despedida, en Markdown simple, con estas partes y en este orden, cada título en negrita en su propia línea: **Para qué sirve** (una oración), **Cómo te ponés** (2 o 3 pasos), **El movimiento** (3 a 5 pasos cortos, numerados), **Respiración** (una oración), **Errores comunes** (2 o 3 puntos), **Si te molesta** (una o dos oraciones sobre cómo hacerlo más fácil o cuándo frenar; si el usuario tiene lesiones o molestias, tenelas en cuenta). Si el ejercicio es "de los dos lados", aclará cómo cambiar de lado. Si es por tiempo, decí qué posición sostener. Máximo 220 palabras. Si no sabés con certeza qué ejercicio es por el nombre, explicá la versión más común y decilo en una oración al principio.`;
       geminiPayload = { contents: [{ parts: [{ text: sysPrompt }] }] };
+    } else if (body.action === "meal_chat") {
+      // Coach de alimentación: responde con el plan de comidas, el entrenamiento y los datos de la persona.
+      if (!Array.isArray(body.history) || body.history.length === 0) throw new Error("No hay mensajes para el coach.");
+      const history = body.history.slice(-MAX_HISTORY);
+      if (JSON.stringify(history).length > MAX_HISTORY_CHARS) throw new Error("La conversación es muy larga. Empezá una nueva.");
+      geminiPayload = {
+        systemInstruction: { parts: [{ text: `Sos el coach de alimentación de la app HAT, con conocimientos de nutrición deportiva. Respondé en español rioplatense (voseo), concreto y práctico, en Markdown simple (** para negritas, listas cortas). Usá el plan de comidas de la persona como base: si pregunta qué comer, reemplazos o recetas, proponé opciones de su plan o equivalentes con cantidades en gramos parecidas en calorías y proteína. Dá siempre tu propia recomendación. Solo si menciona una enfermedad, embarazo, medicación, alergias graves o señales de un trastorno de la conducta alimentaria, dá tu recomendación general y sugerile además hablarlo con un profesional de la salud. No propongas dietas muy restrictivas (menos de 1500 kcal por día en un adulto), ayunos largos ni bajar de peso rápido. Contexto: ${String(body.context ?? "").slice(0, 3500)}` }] },
+        contents: history,
+      };
+    } else if (body.action === "meal_recipe") {
+      // Pasos para preparar una comida que ya tiene ingredientes. Devuelve JSON.
+      const dish = JSON.stringify(body.dish ?? {}).slice(0, 2000);
+      const sysPrompt = `Sos el coach de alimentación de la app HAT. Escribí los pasos para preparar esta comida con estos ingredientes y cantidades, sin agregar ingredientes importantes: ${dish}. Pasos cortos y claros, en español rioplatense (voseo), con tiempos y temperaturas cuando haga falta. Devolvé ÚNICAMENTE un JSON con esta forma: {"steps": ["paso 1", "paso 2"], "tip": "un consejo breve opcional"}. Entre 2 y 7 pasos.`;
+      geminiPayload = { contents: [{ parts: [{ text: sysPrompt }] }], generationConfig: { responseMimeType: "application/json" } };
+    } else if (body.action === "meal_dish") {
+      // Una opción nueva con lo que la persona tiene a mano. Devuelve JSON.
+      const have = String(body.have ?? "").trim().slice(0, 600);
+      if (!have) throw new Error("Contame qué tenés para cocinar.");
+      const slot = String(body.slot ?? "").slice(0, 60);
+      const context = String(body.context ?? "").slice(0, 2500);
+      const sysPrompt = `Sos el coach de alimentación de la app HAT. La persona tiene esto para cocinar: "${have}". Armá una comida para ${slot || "cualquier momento del día"}, usando sobre todo esos ingredientes (podés sumar básicos como aceite, sal o especias), parecida en calorías y proteína a las opciones de su plan para ese momento. Contexto: ${context}. Devolvé ÚNICAMENTE un JSON con esta forma: {"name": "nombre corto", "ingredients": ["Ingrediente 100 g", "2 huevos"], "steps": ["paso"], "portions": 1, "note": "por qué sirve, en una oración"}. Cantidades en gramos, ml o unidades, una porción salvo que pida otra cosa. Español rioplatense (voseo).`;
+      geminiPayload = { contents: [{ parts: [{ text: sysPrompt }] }], generationConfig: { responseMimeType: "application/json" } };
+    } else if (body.action === "meal_plan") {
+      // Arma un plan de comidas (mode "armar") u ordena uno que la persona pegó como texto (mode "importar"). Devuelve JSON.
+      const mode = body.mode === "importar" ? "importar" : "armar";
+      const input = String(body.input ?? "").trim().slice(0, mode === "importar" ? 12000 : 1500);
+      if (!input) throw new Error(mode === "importar" ? "Pegá el texto de tu plan." : "Contame cómo querés que sea tu plan.");
+      const profile = String(body.profile ?? "").slice(0, 600);
+      const shape = `{"slots": [{"name": "Desayuno", "time": "07:00", "note": ""}], "dishes": [{"name": "nombre", "slots": ["Desayuno"], "ingredients": ["Avena 70 g", "2 huevos"], "steps": ["paso"], "portions": 1, "prep": {"when": "noche" | "dia" | "", "text": "qué hay que hacer antes"}}], "weeks": [{"name": "Semana A", "days": {"lunes": {"Desayuno": "nombre exacto de una opción", "Almuerzo": "Sobra de ayer: nombre exacto"}}}], "tips": ["consejo"]}`;
+      const rules = `Días: lunes, martes, miercoles, jueves, viernes, sabado, domingo. En "days", cada momento lleva el nombre exacto de una opción de "dishes", o "Sobra de ayer: nombre" si se come lo que se cocinó de más el día anterior (en ese caso la comida del día anterior debe tener "portions": 2), o un texto libre corto. "prep.when" es "noche" si se prepara la noche anterior (por ejemplo una avena nocturna o descongelar algo) o "dia" si hay que comprarlo o prepararlo el día anterior. Cantidades en g, ml o unidades. Español rioplatense (voseo).`;
+      const sysPrompt = mode === "importar"
+        ? `Sos el coach de alimentación de la app HAT. Ordená este plan de alimentación que la persona pegó como texto, sin inventar comidas ni cambiar cantidades: copiá fielmente las opciones y sus cantidades. Si el plan solo da opciones por momento del día, dejá "weeks" con días vacíos. Si dice qué comer cada día, completá "weeks". Los consejos o recomendaciones generales van en "tips". Si no hay horarios, poné horarios habituales. Texto del plan: <<<${input}>>>. ${rules} Devolvé ÚNICAMENTE un JSON con esta forma: ${shape}`
+        : `Sos el coach de alimentación de la app HAT, con conocimientos de nutrición deportiva. Armá un plan de alimentación simple y realista para esta persona. ${profile ? `Datos: ${profile}.` : ""} Lo que pide: ${input}. Para cada momento del día, entre 2 y 4 opciones con cantidades y pasos breves. Completá una semana ("weeks" con 1 semana, o 2 si lo pide) usando esas opciones y aprovechando cocinar de más en la cena para el almuerzo del día siguiente cuando tenga sentido. Respetá lo que no come o le cae mal. Nada de dietas muy restrictivas (menos de 1500 kcal por día en un adulto) ni ayunos largos. Sumá 3 a 6 consejos prácticos en "tips". ${rules} Devolvé ÚNICAMENTE un JSON con esta forma: ${shape}`;
+      geminiPayload = { contents: [{ parts: [{ text: sysPrompt }] }], generationConfig: { responseMimeType: "application/json" } };
     } else {
       throw new Error("Acción desconocida.");
     }

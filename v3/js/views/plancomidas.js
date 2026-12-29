@@ -10,6 +10,7 @@ import { openSheet } from './status.js';
 import { pickOption, selectButton } from './picker.js';
 import { setLeaveGuard } from '../native.js';
 import { dishNutrition } from '../nutrition.js';
+import { openPlanBuilder, COACH_ICON } from './mealcoach.js';
 
 const ICO = {
   back: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg>',
@@ -197,11 +198,14 @@ export async function renderPlanComidas(root, { user }) {
     const w = Math.min(weekTab, state.weeks.length - 1);
     const n = state.weeks.length;
     const currentWeek = weekIndexFor(state, new Date());
+    const empty = !state.dishes.length;
+    const importBtn = `<button type="button" class="btn btn-outline btn-block coach-btn" data-builder="importar">${COACH_ICON}Pegar el texto de mi plan y que el coach lo ordene</button>`;
+    const buildBtn = `<button type="button" class="btn btn-outline btn-block coach-btn" data-builder="armar">${COACH_ICON}Armarlo con el coach</button>`;
     const introCard = intro === 'tengo'
-      ? '<section class="section card pad"><h2 class="h2">Cargá tu plan</h2><p>Primero los momentos del día y sus horarios. Después, las opciones de cada momento con lo que llevan. Si tu plan dice qué comer cada día, repartilo en la semana.</p></section>'
+      ? `<section class="section card pad"><h2 class="h2">Cargá tu plan</h2><p>Primero los momentos del día y sus horarios. Después, las opciones de cada momento con lo que llevan. Si tu plan dice qué comer cada día, repartilo en la semana.</p>${empty ? `<p class="muted small">Si lo tenés escrito, el coach te lo ordena solo.</p>${importBtn}` : ''}</section>`
       : intro === 'armar'
-        ? '<section class="section card pad"><h2 class="h2">Armá tu plan</h2><p>Arrancá por los momentos del día y agregá las comidas que ya te salen bien, con lo que llevan. Después, si querés, repartilas en la semana para no tener que pensar qué toca.</p></section>'
-        : '';
+        ? `<section class="section card pad"><h2 class="h2">Armá tu plan</h2><p>Arrancá por los momentos del día y agregá las comidas que ya te salen bien, con lo que llevan. Después, si querés, repartilas en la semana para no tener que pensar qué toca.</p>${empty ? `<p class="muted small">O pedile al coach que te arme uno según lo que buscás. Después lo cambiás como quieras.</p>${buildBtn}` : ''}</section>`
+        : empty ? `<section class="section card pad"><h2 class="h2">Tu plan está vacío</h2>${importBtn}${buildBtn}</section>` : '';
 
     const slotRows = state.slots.map((s, i) => `
       <li class="slot-edit">
@@ -304,6 +308,9 @@ export async function renderPlanComidas(root, { user }) {
       for (const wk of state.weeks) for (const day of Object.values(wk.days)) delete day[s.id];
       touch(); draw();
     }));
+    root.querySelectorAll('[data-builder]').forEach((b) => b.addEventListener('click', () => openPlanBuilder(user, b.dataset.builder, {
+      onPlan: (p) => { state = p; dirty = true; weekTab = 0; openDay = null; draw(); toast('Revisá el plan y tocá Guardar plan.'); },
+    })));
     $('#slot-add').addEventListener('click', () => { state.slots.push({ id: newMealId('s'), name: 'Colación', time: '', note: '' }); touch(); draw(); setTimeout(() => root.querySelector(`[data-sname="${state.slots.length - 1}"]`)?.select(), 50); });
     $('#dish-add').addEventListener('click', () => editDish(null));
     root.querySelectorAll('[data-dish]').forEach((b) => b.addEventListener('click', () => editDish(dishById(state, b.dataset.dish))));

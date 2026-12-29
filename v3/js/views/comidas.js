@@ -9,6 +9,7 @@ import { openSheet } from './status.js';
 import { pickOption } from './picker.js';
 import { tap } from '../native.js';
 import { dishNutrition, fmtKcal } from '../nutrition.js';
+import { openMealCoach, askRecipe, COACH_ICON } from './mealcoach.js';
 
 const ICO = {
   check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>',
@@ -130,6 +131,7 @@ export async function renderComidas(root, { user }) {
         ${dayKcal ? `<p class="day-kcal"><strong>≈ ${esc(fmtKcal(dayKcal))}</strong> y ${dayProt} g de proteína en el día${canTick ? `. Comiste ≈ ${esc(fmtKcal(eaten))}` : ''}${notCounted ? `<span class="muted small">Sin contar ${notCounted === 1 ? 'una comida' : `${notCounted} comidas`} sin opción elegida.</span>` : ''}</p>` : ''}
         ${meals.length ? `<ul class="meal-list">${mealRows}</ul>` : '<p class="muted">Tu plan no tiene momentos del día. Agregalos en Editar plan.</p>'}
       </section>
+      <button type="button" class="btn btn-outline btn-block coach-btn section" id="ask-coach">${COACH_ICON}Preguntale al coach</button>
       ${prep.length ? `<section class="section card pad warm">
         <div class="row-between"><h2 class="h2">Para dejar listo ${isToday ? 'hoy' : 'este día'}</h2><span class="muted small">${prep.filter((p) => prepDone[p.key]).length} de ${prep.length}</span></div>
         ${prepRows}
@@ -154,6 +156,7 @@ export async function renderComidas(root, { user }) {
     }));
     root.querySelectorAll('[data-meal]').forEach((b) => b.addEventListener('click', () => openMeal(meals[Number(b.dataset.meal)], date, canTick)));
     root.querySelectorAll('[data-swap]').forEach((b) => b.addEventListener('click', () => swapMeal(meals[Number(b.dataset.swap)], date)));
+    root.querySelector('#ask-coach').addEventListener('click', () => openMealCoach(user, () => plan, { onPlanChange: planChanged }));
     root.querySelectorAll('[data-prep]').forEach((b) => b.addEventListener('click', async () => {
       const next = { ...prepDone, [b.dataset.prep]: !prepDone[b.dataset.prep] };
       await setPrepDone(user.id, date, next);
@@ -187,6 +190,8 @@ export async function renderComidas(root, { user }) {
         ${canTick && (d || m.text) ? `<button type="button" class="btn btn-primary btn-block" data-a="done">${m.done ? 'Desmarcar' : 'Ya la comí'}</button>` : ''}
         ${options.length ? `<button type="button" class="btn btn-outline btn-block" data-a="swap">${d ? 'Cambiar por otra opción' : 'Elegir una opción'}</button>` : ''}
         ${m.chosen ? '<button type="button" class="btn btn-outline btn-block" data-a="reset">Volver a la del plan</button>' : ''}
+        ${d && !d.steps.length && d.ingredients.length ? `<button type="button" class="btn btn-outline btn-block coach-btn" data-a="recipe">${COACH_ICON}Que el coach me diga cómo hacerla</button>` : ''}
+        ${d ? `<button type="button" class="btn btn-outline btn-block coach-btn" data-a="ask">${COACH_ICON}Preguntarle al coach por esta comida</button>` : ''}
         <button type="button" class="btn btn-ghost btn-block" data-a="close">Cerrar</button>
       </div>`, { labelledBy: 'meal-title' });
     const drawIng = () => {
@@ -212,8 +217,12 @@ export async function renderComidas(root, { user }) {
         sheet.close(); draw(); return;
       }
       if (a === 'swap') { sheet.close(); swapMeal(m, date); }
+      if (a === 'recipe') { sheet.close(); askRecipe(user, () => plan, d, { onSaved: planChanged }); }
+      if (a === 'ask') { sheet.close(); openMealCoach(user, () => plan, { prefill: `Sobre ${d.name}: `, onPlanChange: planChanged }); }
     });
   }
+
+  function planChanged(next) { if (next) plan = next; draw(); }
 
   // Cambiar la comida de ese día por otra opción del mismo momento. El plan no cambia.
   async function swapMeal(m, date) {

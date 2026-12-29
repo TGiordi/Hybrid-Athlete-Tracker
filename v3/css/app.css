@@ -691,3 +691,23 @@ input[type='date'].input, input[type='datetime-local'].input { width: 100%; font
 .shop-item[aria-pressed='true'] .shop-qty { color: var(--muted); text-decoration: line-through; }
 .shop-item[aria-pressed='true'] .shop-name { color: var(--muted); text-decoration: line-through; }
 .row-between > .muted.small { white-space: nowrap; }
+
+/* Coach de alimentación */
+.mc-msgs { display: flex; flex-direction: column; gap: 10px; max-height: 46vh; overflow-y: auto; margin: 8px 0; }
+.mc-msgs:empty { display: none; }
+.bubble-msg { padding: 10px 14px; border-radius: 16px; line-height: 1.45; font-size: 15px; max-width: 92%; }
+.bubble-msg p { margin: 0 0 6px; }
+.bubble-msg p:last-child { margin-bottom: 0; }
+.bubble-msg ul { margin: 4px 0 6px; padding-left: 18px; }
+.bubble-msg.me { align-self: flex-end; background: var(--primary); color: var(--on-primary); border-bottom-right-radius: 6px; }
+.bubble-msg.coach { align-self: flex-start; background: var(--soft); color: var(--ink); border-bottom-left-radius: 6px; }
+.mc-chips { margin: 8px 0 12px; }
+.mc-form { display: flex; gap: 8px; align-items: flex-end; }
+.mc-form textarea { flex: 1; min-width: 0; resize: none; }
+.mc-form .btn { flex: none; }
+.coach-result { margin-top: 12px; background: var(--soft); }
+.coach-result .h3 { margin-top: 0; }
+#ask-coach { margin-top: 14px; }
+.mc-head { display: flex; align-items: flex-start; gap: 12px; }
+.mc-head p { flex: 1; margin: 0; }
+.mc-head .link-btn { flex: none; white-space: nowrap; }

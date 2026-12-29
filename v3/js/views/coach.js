@@ -9,6 +9,7 @@ import {
 } from '../data.js';
 import { getActiveSession, replacePlan, localDate } from '../session.js';
 import { openSheet } from './status.js';
+import { loadMealPlan, dayMeals, loadMealLogs } from '../meals.js';
 
 const MAX_MSGS = 30;
 
@@ -206,7 +207,7 @@ export async function openStartWeights(user, { exercises = null, onSaved, onCred
   });
 }
 
-async function contextText(userId) {
+export async function contextText(userId, { meals = true } = {}) {
   const parts = [];
   try { const pr = await loadAthleteProfile(userId); const t = profileText(pr); if (t) parts.push(`Datos del usuario: ${t}.`); } catch { /* sin datos */ }
   const s = await getActiveSession();
@@ -217,6 +218,16 @@ async function contextText(userId) {
     const list = r.byDay[today] || [];
     if (list.length) parts.push(`Rutina de hoy (${DAY_NAMES[dayIndex()]}): ${list.map((e) => `${e.name} ${e.sets}x${e.type === 'tiempo' ? `${e.targetSec}s` : e.scheme}`).join('; ')}.`);
   } catch { /* sin rutina */ }
+  if (meals) {
+    try {
+      const plan = await loadMealPlan(userId);
+      if (plan && !plan.disabled) {
+        const list = dayMeals(plan, new Date(), await loadMealLogs(userId, new Date()));
+        const txt = list.map((m) => `${m.slot.name}: ${m.dish ? m.dish.name : (m.text || 'sin elegir')}${m.done ? ' (ya comió)' : ''}`).join('; ');
+        if (txt) parts.push(`Comidas de hoy según su plan: ${txt}.`);
+      }
+    } catch { /* sin plan de comidas */ }
+  }
   return parts.join(' ');
 }
 
