@@ -671,3 +671,23 @@ input[type='date'].input, input[type='datetime-local'].input { width: 100%; font
 .day-plan summary::-webkit-details-marker { display: none; }
 .cell-row { display: grid; grid-template-columns: 92px minmax(0, 1fr); align-items: center; gap: 8px; margin-bottom: 8px; }
 .btn.danger { color: var(--red, #B3261E); border-color: currentColor; }
+
+/* Comidas: compras y calorías */
+.meals-actions { margin-top: 4px; }
+.meals-actions .btn, .two .btn .ico { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.meals-actions .ico, #share .ico { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.meal-kcal { margin-left: auto; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.day-kcal { margin: 4px 0 0; font-size: 14px; line-height: 1.4; }
+.day-kcal .small { display: block; }
+.meal-nut { margin: 4px 0 6px; }
+.por-step { gap: 8px; }
+.btn.step.sm { min-width: 40px; min-height: 40px; padding: 0; }
+.shop-group { padding-top: 12px; padding-bottom: 6px; }
+.shop-group .h3 { margin: 0 0 4px; }
+.shop-item { width: 100%; border-bottom: 1px solid var(--line); }
+.shop-item:last-child { border-bottom: 0; }
+.shop-name { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.shop-qty { flex: none; font-variant-numeric: tabular-nums; color: var(--primary-text); font-weight: 600; }
+.shop-item[aria-pressed='true'] .shop-qty { color: var(--muted); text-decoration: line-through; }
+.shop-item[aria-pressed='true'] .shop-name { color: var(--muted); text-decoration: line-through; }
+.row-between > .muted.small { white-space: nowrap; }

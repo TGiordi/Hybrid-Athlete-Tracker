@@ -9,6 +9,7 @@ import {
 import { openSheet } from './status.js';
 import { pickOption, selectButton } from './picker.js';
 import { setLeaveGuard } from '../native.js';
+import { dishNutrition } from '../nutrition.js';
 
 const ICO = {
   back: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg>',
@@ -122,7 +123,7 @@ export async function renderPlanComidas(root, { user }) {
   // ---------- Editar una opción ----------
   function editDish(dish) {
     const isNew = !dish;
-    const d = dish ? structuredClone(dish) : { id: newMealId('d'), name: '', slots: [], ingredients: [], steps: [], portions: 1, prep: null, note: '' };
+    const d = dish ? structuredClone(dish) : { id: newMealId('d'), name: '', slots: [], ingredients: [], steps: [], portions: 1, prep: null, note: '', kcal: null, protein: null };
     const sheet = openSheet(`
       <h2 id="dish-title">${isNew ? 'Nueva opción' : 'Editar opción'}</h2>
       <label class="field">Nombre<input class="input" id="d-name" value="${esc(d.name)}" placeholder="Ej.: Avena nocturna"></label>
@@ -141,6 +142,13 @@ export async function renderPlanComidas(root, { user }) {
         <label class="field">Qué hay que hacer<input class="input" id="d-prep-text" value="${esc(d.prep?.text || '')}" placeholder="Ej.: mezclar todo y dejarlo en la heladera"></label>
       </div>
       <label class="field">Nota (opcional)<input class="input" id="d-note" value="${esc(d.note)}" placeholder="Ej.: se puede congelar"></label>
+      <div class="field"><span class="field-label">Calorías y proteína por porción</span>
+        <p class="muted small" id="d-est"></p>
+        <div class="two">
+          <label class="field">Calorías<input class="input" id="d-kcal" type="number" inputmode="numeric" min="0" value="${d.kcal ?? ''}" placeholder="Automático"></label>
+          <label class="field">Proteína (g)<input class="input" id="d-prot" type="number" inputmode="numeric" min="0" value="${d.protein ?? ''}" placeholder="Automático"></label>
+        </div>
+        <span class="muted small">Dejalos vacíos para usar el cálculo automático. Si sabés los valores exactos, cargalos.</span></div>
       <div class="guide-actions">
         <button type="button" class="btn btn-primary btn-block" data-a="ok">${isNew ? 'Agregar opción' : 'Listo'}</button>
         ${isNew ? '' : '<button type="button" class="btn btn-outline btn-block danger" data-a="del">Borrar esta opción</button>'}
@@ -148,8 +156,16 @@ export async function renderPlanComidas(root, { user }) {
       </div>`, { labelledBy: 'dish-title' });
     const $ = (s) => sheet.el.querySelector(s);
     let when = d.prep?.when || 'noche';
+    const showEst = () => {
+      const est = dishNutrition({ ingredients: $('#d-ing').value.split('\n').map(parseIngredient).filter(Boolean), portions: d.portions });
+      $('#d-est').textContent = est.kcal
+        ? `Cálculo automático: unas ${est.kcal} kcal y ${est.protein} g de proteína.${est.missing.length ? ` No suman (sin cantidad o sin dato): ${est.missing.join(', ').toLowerCase()}.` : ''}`
+        : 'Cargá los ingredientes con su cantidad para calcularlas solas.';
+    };
+    showEst();
+    $('#d-ing').addEventListener('input', showEst);
     sheet.el.querySelectorAll('[data-slot]').forEach((b) => b.addEventListener('click', () => b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true'))));
-    sheet.el.querySelectorAll('[data-por]').forEach((b) => b.addEventListener('click', () => { d.portions = Math.min(8, Math.max(1, d.portions + Number(b.dataset.por))); $('#d-por').textContent = d.portions; }));
+    sheet.el.querySelectorAll('[data-por]').forEach((b) => b.addEventListener('click', () => { d.portions = Math.min(8, Math.max(1, d.portions + Number(b.dataset.por))); $('#d-por').textContent = d.portions; showEst(); }));
     $('#d-prep').addEventListener('click', () => { const on = $('#d-prep').getAttribute('aria-pressed') !== 'true'; $('#d-prep').setAttribute('aria-pressed', String(on)); $('#d-prep-box').hidden = !on; });
     sheet.el.querySelectorAll('[data-when]').forEach((b) => b.addEventListener('click', () => { when = b.dataset.when; sheet.el.querySelectorAll('[data-when]').forEach((x) => x.setAttribute('aria-checked', String(x === b))); }));
     sheet.el.addEventListener('click', (e) => {
@@ -169,6 +185,8 @@ export async function renderPlanComidas(root, { user }) {
       d.steps = $('#d-steps').value.split('\n').map((s) => s.trim().replace(/^\d+[.)]\s*/, '')).filter(Boolean);
       d.prep = $('#d-prep').getAttribute('aria-pressed') === 'true' ? { when, text: $('#d-prep-text').value.trim() } : null;
       d.note = $('#d-note').value.trim();
+      d.kcal = $('#d-kcal').value === '' ? null : Number($('#d-kcal').value);
+      d.protein = $('#d-prot').value === '' ? null : Number($('#d-prot').value);
       if (isNew) state.dishes.push(d); else state.dishes = state.dishes.map((x) => (x.id === d.id ? d : x));
       touch(); sheet.close(); draw();
     });

@@ -13,6 +13,7 @@ import { renderCronometro, initCronometro } from './views/cronometro.js';
 import { renderHoy } from './views/hoy.js';
 import { renderComidas } from './views/comidas.js';
 import { renderPlanComidas } from './views/plancomidas.js';
+import { renderCompras } from './views/compras.js';
 import { loadMealPlan, applyMealsTab } from './meals.js';
 import { renderSesion, initSessionTimers } from './views/sesion.js';
 import { renderFin } from './views/fin.js';
@@ -35,6 +36,7 @@ const ROUTES = {
   hoy: renderHoy,
   comidas: renderComidas,
   'plan-comidas': renderPlanComidas,
+  compras: renderCompras,
   sesion: renderSesion,
   fin: renderFin,
   rutina: renderRutina,
@@ -47,7 +49,7 @@ const ROUTES = {
   cronometro: renderCronometro
 };
 // Pestaña de la barra que queda marcada en cada ruta.
-const TAB_OF = { 'plan-comidas': 'comidas', cronometro: 'herramientas', sesion: 'hoy', fin: 'hoy', rutina: 'hoy', recorrido: 'actividad', historial: 'actividad' };
+const TAB_OF = { 'plan-comidas': 'comidas', compras: 'comidas', cronometro: 'herramientas', sesion: 'hoy', fin: 'hoy', rutina: 'hoy', recorrido: 'actividad', historial: 'actividad' };
 
 let currentUser = null;
 let cleanup = null;   // lo que deja la pantalla anterior (intervalos, etc.)

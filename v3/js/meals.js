@@ -113,6 +113,8 @@ export function normalizePlan(p) {
     portions: Math.max(1, Number(d.portions) || 1),
     prep: d.prep && d.prep.when ? { when: d.prep.when, text: d.prep.text || '' } : null,
     note: d.note || '',
+    kcal: d.kcal != null && d.kcal !== '' ? Number(d.kcal) : null,
+    protein: d.protein != null && d.protein !== '' ? Number(d.protein) : null,
   }));
   plan.weeks = (plan.weeks && plan.weeks.length ? plan.weeks : [{ name: 'Semana A', days: {} }]).map((w, i) => ({ name: w.name || weekName(i), days: w.days || {} }));
   // Desde qué lunes vale cada "esta semana es la X". Lo anterior queda como estaba.
@@ -201,7 +203,7 @@ export async function loadMealLogs(userId, date) {
   const local = (await kvGet(key)) || null;
   if (local && (await hasPendingFor(['meal_logs']))) return local;
   try {
-    const { data, error } = await supabase.from('meal_logs').select('slot_id, dish_id, dish_name, done').eq('user_id', userId).eq('date', day);
+    const { data, error } = await supabase.from('meal_logs').select('slot_id, dish_id, dish_name, done, kcal, protein').eq('user_id', userId).eq('date', day);
     if (error) throw error;
     const logs = Object.fromEntries((data || []).map((r) => [r.slot_id, r]));
     await kvSet(key, logs);
@@ -220,10 +222,14 @@ export async function saveMealLog(userId, date, slotId, values) {
   await kvSet(key, logs);
   await enqueue({
     kind: 'upsert', table: 'meal_logs', onConflict: 'user_id,date,slot_id', label: 'Comidas',
-    rows: [{ user_id: userId, date: day, slot_id: slotId, dish_id: row.dish_id ?? null, dish_name: row.dish_name ?? null, done: Boolean(row.done), updated_at: new Date().toISOString() }],
+    rows: [{ user_id: userId, date: day, slot_id: slotId, dish_id: row.dish_id ?? null, dish_name: row.dish_name ?? null, done: Boolean(row.done), kcal: row.kcal ?? null, protein: row.protein ?? null, updated_at: new Date().toISOString() }],
   });
   return logs;
 }
+
+// Lo que está guardado en el celular para ese día (sin ir a internet), para mirar varios días rápido.
+export const localMealLogs = (userId, date) => kvGet(`comidas_log_${userId}_${localDate(date.getTime())}`).then((v) => v || {});
+export { addDays, parseDate };
 
 // Lo que se dejó listo: solo en el celular, como la entrada en calor.
 export const getPrepDone = (userId, date) => kvGet(`comidas_prep_${userId}_${localDate(date.getTime())}`).then((v) => v || {});
