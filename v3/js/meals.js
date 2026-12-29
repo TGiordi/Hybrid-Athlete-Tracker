@@ -24,6 +24,7 @@ export function blankPlan() {
     dishes: [],
     weeks: [{ name: 'Semana A', days: {} }],
     weekStart: localDate(monday.getTime()),
+    anchors: [{ from: localDate(monday.getTime()), index: 0, count: 1 }],
     tasks: [],
     tips: [],
   };
@@ -64,7 +65,7 @@ export async function loadMealPlan(userId) {
   try {
     const { data, error } = await supabase.from('meal_plans').select('plan').eq('user_id', userId).maybeSingle();
     if (error) throw error;
-    const plan = data?.plan && Array.isArray(data.plan.slots) ? normalizePlan(data.plan) : null;
+    const plan = data?.plan?.disabled ? { disabled: true } : (data?.plan && Array.isArray(data.plan.slots) ? normalizePlan(data.plan) : null);
     await kvSet(key, plan);
     return plan;
   } catch (error) {
@@ -78,7 +79,27 @@ export async function saveMealPlan(userId, plan) {
   const clean = normalizePlan(plan);
   await kvSet(`comidas_${userId}`, clean);
   await enqueue({ kind: 'upsert', table: 'meal_plans', rows: [{ user_id: userId, plan: clean, updated_at: new Date().toISOString() }], onConflict: 'user_id', label: 'Plan de comidas' });
+  applyMealsTab(clean);
   return clean;
+}
+
+// La persona no quiere usar Comidas: la pestaña se oculta (se vuelve a mostrar desde Herramientas).
+export async function setMealsDisabled(userId, disabled) {
+  const value = disabled ? { disabled: true } : null;
+  await kvSet(`comidas_${userId}`, value);
+  if (disabled) await enqueue({ kind: 'upsert', table: 'meal_plans', rows: [{ user_id: userId, plan: { disabled: true }, updated_at: new Date().toISOString() }], onConflict: 'user_id', label: 'Comidas' });
+  else await enqueue({ kind: 'delete', table: 'meal_plans', eq: { user_id: userId }, label: 'Comidas' });
+  applyMealsTab(value);
+}
+// Borra el plan cargado; la sección vuelve a preguntar si tenés uno.
+export async function deleteMealPlan(userId) {
+  await kvSet(`comidas_${userId}`, null);
+  await enqueue({ kind: 'delete', table: 'meal_plans', eq: { user_id: userId }, label: 'Plan de comidas' });
+  applyMealsTab(null);
+}
+export function applyMealsTab(plan) {
+  const tab = document.querySelector('.tabbar [data-tab="comidas"]');
+  if (tab) tab.hidden = Boolean(plan?.disabled);
 }
 
 export function normalizePlan(p) {
@@ -93,7 +114,11 @@ export function normalizePlan(p) {
     prep: d.prep && d.prep.when ? { when: d.prep.when, text: d.prep.text || '' } : null,
     note: d.note || '',
   }));
-  plan.weeks = (plan.weeks && plan.weeks.length ? plan.weeks : [{ name: 'Semana A', days: {} }]).map((w, i) => ({ name: w.name || `Semana ${'ABCD'[i]}`, days: w.days || {} }));
+  plan.weeks = (plan.weeks && plan.weeks.length ? plan.weeks : [{ name: 'Semana A', days: {} }]).map((w, i) => ({ name: w.name || weekName(i), days: w.days || {} }));
+  // Desde qué lunes vale cada "esta semana es la X". Lo anterior queda como estaba.
+  plan.anchors = (Array.isArray(p.anchors) && p.anchors.length ? p.anchors : [{ from: plan.weekStart, index: 0, count: plan.weeks.length }])
+    .filter((a) => a && a.from).map((a) => ({ from: a.from, index: Number(a.index) || 0, count: Math.max(1, Number(a.count) || plan.weeks.length) }))
+    .sort((a, b) => a.from.localeCompare(b.from));
   plan.tasks = (plan.tasks || []).filter((t) => t && t.text);
   plan.tips = (plan.tips || []).filter(Boolean);
   return plan;
@@ -108,19 +133,28 @@ export function mondayOf(date) {
 const parseDate = (s) => { const [y, m, d] = String(s).split('-').map(Number); return new Date(y, m - 1, d); };
 const addDays = (date, n) => new Date(date.getFullYear(), date.getMonth(), date.getDate() + n);
 
-// Índice de la semana que toca en esa fecha (las semanas rotan desde weekStart).
+export const weekName = (i) => `Semana ${'ABCDEFGHIJ'[i] || i + 1}`;
+export const MAX_WEEKS = 8;
+
+// Índice de la semana que toca en esa fecha. Se cuenta desde el último "esta semana es la X" anterior a esa fecha,
+// así cambiar la semana actual (o cuántas semanas rotan) no cambia lo que tocaba las semanas anteriores.
 export function weekIndexFor(plan, date) {
   const n = plan.weeks.length;
   if (n <= 1) return 0;
-  const start = mondayOf(parseDate(plan.weekStart || localDate(Date.now())));
-  const weeks = Math.round((mondayOf(date) - start) / (7 * 86400000));
-  return ((weeks % n) + n) % n;
+  const monday = localDate(mondayOf(date).getTime());
+  const anchors = plan.anchors && plan.anchors.length ? plan.anchors : [{ from: plan.weekStart || monday, index: 0, count: n }];
+  const a = [...anchors].reverse().find((x) => x.from <= monday) || anchors[0];
+  const count = Math.min(a.count || n, n) || n;
+  const weeks = Math.round((parseDate(monday) - parseDate(a.from)) / (7 * 86400000));
+  return (((a.index + weeks) % count) + count) % count;
 }
 
-// Ajusta weekStart para que la semana de "date" sea la semana idx.
+// "Esta semana es la idx": vale desde el lunes de esta semana en adelante.
 export function setCurrentWeek(plan, idx, date = new Date()) {
-  const monday = mondayOf(date);
-  plan.weekStart = localDate(addDays(monday, -7 * idx).getTime());
+  const monday = localDate(mondayOf(date).getTime());
+  plan.anchors = (plan.anchors || []).filter((a) => a.from < monday);
+  plan.anchors.push({ from: monday, index: idx, count: plan.weeks.length });
+  plan.weekStart = plan.anchors[0].from;
 }
 
 const entryOf = (plan, date, slotId) => {

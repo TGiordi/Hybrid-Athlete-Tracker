@@ -13,6 +13,7 @@ import { renderCronometro, initCronometro } from './views/cronometro.js';
 import { renderHoy } from './views/hoy.js';
 import { renderComidas } from './views/comidas.js';
 import { renderPlanComidas } from './views/plancomidas.js';
+import { loadMealPlan, applyMealsTab } from './meals.js';
 import { renderSesion, initSessionTimers } from './views/sesion.js';
 import { renderFin } from './views/fin.js';
 import { mountSyncChip, checkRecovery } from './views/status.js';
@@ -100,6 +101,8 @@ function showApp(user) {
   document.getElementById('landing').hidden = true;
   document.getElementById('app').hidden = false;
   if (!location.hash) history.replaceState(null, '', '#/hoy');
+  // Si la persona eligió no usar Comidas, la pestaña no se muestra.
+  loadMealPlan(user.id).then(applyMealsTab).catch(() => {});
   if (!started) {
     started = true;
     initSync();

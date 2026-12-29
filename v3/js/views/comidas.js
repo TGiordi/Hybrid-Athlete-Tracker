@@ -3,7 +3,7 @@ import { esc, toast } from '../ui.js';
 import { DAY_KEYS, DAY_NAMES, DAY_SHORT, MONTHS, dayIndex } from '../data.js';
 import {
   loadMealPlan, dayMeals, prepFor, weekIndexFor, dishById, loadMealLogs, saveMealLog,
-  getPrepDone, setPrepDone, formatIngredient, PREP_WHEN, mondayOf,
+  getPrepDone, setPrepDone, formatIngredient, PREP_WHEN, mondayOf, saveMealPlan, setMealsDisabled,
 } from '../meals.js';
 import { openSheet } from './status.js';
 import { pickOption } from './picker.js';
@@ -11,6 +11,7 @@ import { tap } from '../native.js';
 
 const ICO = {
   check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>',
+  swap: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h11l-3-3M17 17H6l3 3"></path></svg>',
   edit: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"></path><path d="M13.5 6.5l4 4"></path></svg>',
   clock: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"></circle><path d="M12 7.5V12l3 2"></path></svg>',
   moon: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"></path></svg>',
@@ -38,9 +39,10 @@ export async function renderComidas(root, { user }) {
     return;
   }
 
-  if (!plan) { drawWelcome(); return; }
+  if (!plan || plan.disabled) { drawWelcome(); return; }
 
   let alive = true;
+  let tipsOpen = false;
 
   function drawWelcome() {
     root.innerHTML = `
@@ -51,7 +53,13 @@ export async function renderComidas(root, { user }) {
         <p class="strong">¿Ya tenés un plan de alimentación?</p>
         <a class="btn btn-primary btn-block" href="#/plan-comidas?nuevo=tengo">Sí, quiero cargarlo</a>
         <a class="btn btn-outline btn-block" href="#/plan-comidas?nuevo=armar">No, quiero armarlo</a>
+        <button type="button" class="btn btn-ghost btn-block" id="no-meals">No quiero usar esta sección</button>
       </section>`;
+    root.querySelector('#no-meals').addEventListener('click', async () => {
+      await setMealsDisabled(user.id, true);
+      toast('Listo, ocultamos Comidas. La podés volver a mostrar desde Herramientas.');
+      location.hash = '#/hoy';
+    });
   }
 
   async function draw() {
@@ -72,6 +80,7 @@ export async function renderComidas(root, { user }) {
         <span class="day-short">${DAY_SHORT[i]}</span><span class="day-num">${d.getDate()}</span><span class="day-dot on"></span></button>`;
     }).join('');
 
+    const optionsFor = (m) => plan.dishes.filter((x) => x.slots.includes(m.slot.id) && x.id !== m.dish?.id);
     const mealRows = meals.map((m, i) => {
       const title = m.dish ? m.dish.name : (m.text || 'Elegí qué comés');
       const notes = [];
@@ -88,6 +97,7 @@ export async function renderComidas(root, { user }) {
             ${sub ? `<span class="meal-sub">${esc(sub)}</span>` : ''}
             ${notes.map((n) => `<span class="meal-note">${esc(n)}</span>`).join('')}
           </button>
+          ${optionsFor(m).length ? `<button type="button" class="meal-swap" data-swap="${i}" aria-label="${esc(`${m.dish ? 'Cambiar' : 'Elegir'} ${m.slot.name.toLowerCase()}`)}">${ICO.swap}<span>${m.dish ? 'Cambiar' : 'Elegir'}</span></button>` : ''}
           ${canTick && (m.dish || m.text) ? `<button type="button" class="meal-tick" data-tick="${i}" aria-pressed="${m.done}" aria-label="${m.done ? 'Desmarcar' : 'Marcar como comida'}: ${esc(m.slot.name)}"><span class="tick">${ICO.check}</span></button>` : ''}
         </li>`;
     }).join('');
@@ -114,7 +124,15 @@ export async function renderComidas(root, { user }) {
         <div class="row-between"><h2 class="h2">Para dejar listo ${isToday ? 'hoy' : 'este día'}</h2><span class="muted small">${prep.filter((p) => prepDone[p.key]).length} de ${prep.length}</span></div>
         ${prepRows}
       </section>` : ''}
-      ${plan.tips.length ? `<details class="section card pad tips"><summary class="h2">Consejos de tu plan</summary><ul>${plan.tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></details>` : ''}`;
+      <details class="section card tips"${tipsOpen ? ' open' : ''}>
+        <summary><span class="h2">Consejos de tu plan</span><svg class="ico chev-d" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></summary>
+        <div class="tips-body">
+          ${plan.tips.length ? `<ul>${plan.tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : '<p class="muted">Todavía no tenés consejos. Agregá los que te sirvan tener a mano.</p>'}
+          <button type="button" class="btn btn-outline" id="tips-edit">${ICO.edit}Editar consejos</button>
+        </div>
+      </details>`;
+    root.querySelector('.tips').addEventListener('toggle', (e) => { tipsOpen = e.target.open; });
+    root.querySelector('#tips-edit').addEventListener('click', editTips);
 
     root.querySelectorAll('[data-day]').forEach((b) => b.addEventListener('click', () => { selectedDay = Number(b.dataset.day); draw(); }));
     root.querySelectorAll('[data-tick]').forEach((b) => b.addEventListener('click', async () => {
@@ -124,6 +142,7 @@ export async function renderComidas(root, { user }) {
       draw();
     }));
     root.querySelectorAll('[data-meal]').forEach((b) => b.addEventListener('click', () => openMeal(meals[Number(b.dataset.meal)], date, canTick)));
+    root.querySelectorAll('[data-swap]').forEach((b) => b.addEventListener('click', () => swapMeal(meals[Number(b.dataset.swap)], date)));
     root.querySelectorAll('[data-prep]').forEach((b) => b.addEventListener('click', async () => {
       const next = { ...prepDone, [b.dataset.prep]: !prepDone[b.dataset.prep] };
       await setPrepDone(user.id, date, next);
@@ -166,15 +185,37 @@ export async function renderComidas(root, { user }) {
         await saveMealLog(user.id, date, m.slot.id, { dish_id: base?.id ?? null, dish_name: base?.name ?? null });
         sheet.close(); draw(); return;
       }
-      if (a === 'swap') {
-        sheet.close();
-        const picked = await pickOption({ title: `${m.slot.name}: elegí otra opción`, options: options.map((x) => ({ value: x.id, label: x.name, meta: x.ingredients.slice(0, 3).map(formatIngredient).join(', ') })) });
-        if (!picked) return;
-        const dish = dishById(plan, picked);
-        await saveMealLog(user.id, date, m.slot.id, { dish_id: dish.id, dish_name: dish.name });
-        toast(`${m.slot.name}: ${dish.name}. Tu plan no cambia.`);
-        draw();
+      if (a === 'swap') { sheet.close(); swapMeal(m, date); }
+    });
+  }
+
+  // Cambiar la comida de ese día por otra opción del mismo momento. El plan no cambia.
+  async function swapMeal(m, date) {
+    const options = plan.dishes.filter((x) => x.slots.includes(m.slot.id) && x.id !== m.dish?.id);
+    const picked = await pickOption({ title: `${m.slot.name}: elegí otra opción`, options: options.map((x) => ({ value: x.id, label: x.name, meta: x.ingredients.slice(0, 3).map(formatIngredient).join(', ') })) });
+    if (!picked) return;
+    const dish = dishById(plan, picked);
+    await saveMealLog(user.id, date, m.slot.id, { dish_id: dish.id, dish_name: dish.name });
+    toast(`${m.slot.name}: ${dish.name}. Tu plan no cambia.`);
+    draw();
+  }
+
+  function editTips() {
+    const sheet = openSheet(`<h2 id="tips-title">Consejos de tu plan</h2>
+      <label class="field">Uno por renglón<textarea class="input" id="tips-in" rows="8">${esc(plan.tips.join('\n'))}</textarea></label>
+      <div class="guide-actions"><button type="button" class="btn btn-primary btn-block" data-a="ok">Guardar consejos</button>
+      <button type="button" class="btn btn-ghost btn-block" data-a="no">Cancelar</button></div>`, { labelledBy: 'tips-title' });
+    sheet.el.addEventListener('click', async (e) => {
+      const a = e.target.closest('[data-a]')?.dataset.a;
+      if (!a) return;
+      if (a === 'ok') {
+        plan.tips = sheet.el.querySelector('#tips-in').value.split('\n').map((t) => t.trim()).filter(Boolean);
+        plan = await saveMealPlan(user.id, plan);
+        toast('Consejos guardados.');
+        tipsOpen = true;
       }
+      sheet.close();
+      if (a === 'ok') draw();
     });
   }
 

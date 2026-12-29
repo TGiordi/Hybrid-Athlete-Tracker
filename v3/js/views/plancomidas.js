@@ -4,7 +4,7 @@ import { esc, toast } from '../ui.js';
 import { DAY_KEYS, DAY_NAMES } from '../data.js';
 import {
   loadMealPlan, saveMealPlan, blankPlan, normalizePlan, newMealId, parseIngredient, formatIngredient,
-  weekIndexFor, setCurrentWeek, dishById, PREP_WHEN,
+  weekIndexFor, setCurrentWeek, dishById, PREP_WHEN, weekName, MAX_WEEKS, deleteMealPlan,
 } from '../meals.js';
 import { openSheet } from './status.js';
 import { pickOption, selectButton } from './picker.js';
@@ -15,7 +15,6 @@ const ICO = {
   x: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>',
   check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>',
 };
-const LETTERS = 'ABCD';
 
 export async function renderPlanComidas(root, { user }) {
   const params = new URLSearchParams((location.hash.split('?')[1]) || '');
@@ -237,18 +236,22 @@ export async function renderPlanComidas(root, { user }) {
       <section class="section card pad">
         <h2 class="h2">Qué comés cada día</h2>
         <p class="muted small">Opcional. Lo que dejes sin definir lo elegís en el día entre tus opciones.</p>
-        <span class="field-label">¿Tu semana se repite?</span>
-        <div class="segmented" role="radiogroup" aria-label="Semanas que rotan">
-          ${[1, 2, 3].map((k) => `<button type="button" role="radio" data-weeks="${k}" aria-checked="${n === k}">${k === 1 ? 'Igual siempre' : `Rotan ${k} semanas`}</button>`).join('')}
+        <span class="field-label" id="nweeks-title">¿Cuántas semanas distintas tenés?</span>
+        <div class="stepper-row inline" role="group" aria-labelledby="nweeks-title">
+          <button type="button" class="btn step" data-weeks="-1" aria-label="Una semana menos" ${n <= 1 ? 'disabled' : ''}>−</button>
+          <span class="big-mini" id="nweeks">${n}</span>
+          <button type="button" class="btn step" data-weeks="1" aria-label="Una semana más" ${n >= MAX_WEEKS ? 'disabled' : ''}>+</button>
         </div>
+        <span class="muted small">${n === 1 ? 'Todas las semanas comés lo mismo.' : `Van rotando: después de la ${esc(state.weeks[n - 1].name)} vuelve la ${esc(state.weeks[0].name)}.`}</span>
         ${n > 1 ? `
-          <span class="field-label">¿Qué semana es esta?</span>
-          <div class="segmented" role="radiogroup" aria-label="Semana actual">
-            ${state.weeks.map((wk, i) => `<button type="button" role="radio" data-current="${i}" aria-checked="${currentWeek === i}">${esc(wk.name)}</button>`).join('')}
+          <span class="field-label" id="cur-title">¿Qué semana es esta?</span>
+          <div class="chips" role="radiogroup" aria-labelledby="cur-title">
+            ${state.weeks.map((wk, i) => `<button type="button" class="chip" role="radio" data-current="${i}" aria-checked="${currentWeek === i}">${esc(wk.name)}</button>`).join('')}
           </div>
-          <span class="field-label">Estás editando</span>
-          <div class="segmented" role="radiogroup" aria-label="Semana que editás">
-            ${state.weeks.map((wk, i) => `<button type="button" role="radio" data-wtab="${i}" aria-checked="${w === i}">${esc(wk.name)}</button>`).join('')}
+          <span class="muted small">Vale desde esta semana. Las semanas anteriores quedan como estaban, así podés repetir una semana si querés.</span>
+          <span class="field-label" id="tab-title">Estás editando</span>
+          <div class="chips" role="radiogroup" aria-labelledby="tab-title">
+            ${state.weeks.map((wk, i) => `<button type="button" class="chip" role="radio" data-wtab="${i}" aria-checked="${w === i}">${esc(wk.name)}${currentWeek === i ? ' (esta semana)' : ''}</button>`).join('')}
           </div>` : ''}
         <div class="day-plans">${dayBlocks}</div>
       </section>
@@ -262,6 +265,9 @@ export async function renderPlanComidas(root, { user }) {
         <h2 class="h2">Consejos</h2>
         <label class="field">Uno por renglón. Se ven al final de Comidas.<textarea class="input" id="tips" rows="4" placeholder="Ej.: tomar 2,5 L de agua por día">${esc(state.tips.join('\n'))}</textarea></label>
       </section>
+      ${saved ? `<section class="section">
+        <button type="button" class="btn btn-outline btn-block danger" id="plan-del">Borrar el plan de comidas</button>
+      </section>` : ''}
       <div class="sticky-cta">
         <button type="button" class="btn btn-primary btn-block" id="save" ${dirty ? '' : 'disabled'}>Guardar plan</button>
       </div>`;
@@ -284,12 +290,14 @@ export async function renderPlanComidas(root, { user }) {
     $('#dish-add').addEventListener('click', () => editDish(null));
     root.querySelectorAll('[data-dish]').forEach((b) => b.addEventListener('click', () => editDish(dishById(state, b.dataset.dish))));
     root.querySelectorAll('[data-weeks]').forEach((b) => b.addEventListener('click', () => {
-      const k = Number(b.dataset.weeks);
+      const k = Math.min(MAX_WEEKS, Math.max(1, state.weeks.length + Number(b.dataset.weeks)));
+      if (k === state.weeks.length) return;
       const cur = weekIndexFor(state, new Date());
-      while (state.weeks.length < k) state.weeks.push({ name: `Semana ${LETTERS[state.weeks.length]}`, days: structuredClone(state.weeks[0].days) });
+      // Una semana nueva arranca como copia de la primera, para cambiar solo lo distinto.
+      while (state.weeks.length < k) state.weeks.push({ name: weekName(state.weeks.length), days: structuredClone(state.weeks[0].days) });
       state.weeks = state.weeks.slice(0, k);
       setCurrentWeek(state, Math.min(cur, k - 1));
-      weekTab = Math.min(weekTab, k - 1);
+      weekTab = Math.min(k > 1 && Number(b.dataset.weeks) > 0 ? k - 1 : weekTab, k - 1);
       touch(); draw();
     }));
     root.querySelectorAll('[data-current]').forEach((b) => b.addEventListener('click', () => { setCurrentWeek(state, Number(b.dataset.current)); touch(); draw(); }));
@@ -311,6 +319,22 @@ export async function renderPlanComidas(root, { user }) {
     $('#task-add').addEventListener('click', () => { state.tasks.push({ day: 'domingo', text: '' }); touch(); draw(); setTimeout(() => root.querySelector(`[data-ttext="${state.tasks.length - 1}"]`)?.focus(), 50); });
     $('#tips').addEventListener('input', (e) => { state.tips = e.target.value.split('\n').map((t) => t.trim()).filter(Boolean); touch(); });
     $('#save').addEventListener('click', () => save());
+    $('#plan-del')?.addEventListener('click', () => {
+      const sheet = openSheet(`<h2 id="del-title">¿Borrar el plan de comidas?</h2>
+        <p>Se borran los momentos del día, las opciones y la semana. Lo que ya marcaste como comido queda en el historial. No se puede deshacer.</p>
+        <div class="guide-actions"><button type="button" class="btn btn-primary btn-block danger-fill" data-a="del">Borrar el plan</button>
+        <button type="button" class="btn btn-ghost btn-block" data-a="no">Cancelar</button></div>`, { labelledBy: 'del-title' });
+      sheet.el.addEventListener('click', async (e) => {
+        const a = e.target.closest('[data-a]')?.dataset.a;
+        if (!a) return;
+        sheet.close();
+        if (a !== 'del') return;
+        await deleteMealPlan(user.id);
+        dirty = false; saved = null;
+        toast('Borraste el plan de comidas.');
+        location.hash = '#/comidas';
+      });
+    });
   }
 
   draw();

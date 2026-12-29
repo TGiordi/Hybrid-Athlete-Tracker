@@ -9,6 +9,7 @@ import { soundSettings, setSoundSettings, playSound, unlockAudio } from '../soun
 import { enqueue } from '../sync.js';
 import { loadRoutine, saveRoutineDay, DAY_KEYS, newId, normDay, parseTarget, loadAthleteProfile } from '../data.js';
 import { openSheet } from './status.js';
+import { loadMealPlan, setMealsDisabled } from '../meals.js';
 
 const ICO_TIMER = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13.5" r="7.5"></circle><path d="M12 13.5V9.5M9.5 2.5h5M12 2.5V6M18.5 6.5l1.5-1.5"></path></svg>';
 const ICO_DOWNLOAD = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0l-4-4m4 4l4-4M5 20h14"></path></svg>';
@@ -51,6 +52,14 @@ export async function renderHerramientas(root, { user }) {
         ${row({ title: 'Rutinas guardadas', hint: 'Guardá la rutina actual o cargá una anterior', action: 'saved' })}
         ${row({ title: 'Armar una rutina con el coach', hint: 'Contale tu objetivo', href: '#/coach' })}
         ${row({ title: 'Tus datos para el coach', hint: 'Altura, peso, edad y experiencia, para sugerirte pesos', action: 'profile' })}
+      </ul>
+    </section>
+
+    <section class="section">
+      <h2 class="h2">Comidas</h2>
+      <ul class="list card">
+        ${row({ title: 'Plan de comidas', hint: 'Momentos del día, opciones, semanas y consejos', href: '#/plan-comidas' })}
+        ${row({ title: 'Ocultar la sección Comidas', hint: 'Si no la usás, sale de la barra', action: 'meals-toggle' })}
       </ul>
     </section>
 
@@ -142,6 +151,20 @@ export async function renderHerramientas(root, { user }) {
   root.querySelector('[data-action="install"]')?.addEventListener('click', promptInstall);
   root.querySelector('[data-action="support"]')?.addEventListener('click', () => openSupport(user));
   root.querySelector('[data-action="saved"]')?.addEventListener('click', () => openSaved(user));
+  // Comidas: mostrar u ocultar la sección.
+  const mealsRow = root.querySelector('[data-action="meals-toggle"]');
+  loadMealPlan(user.id).then((p) => {
+    if (!mealsRow) return;
+    const off = Boolean(p?.disabled);
+    mealsRow.querySelector('.title').textContent = off ? 'Mostrar la sección Comidas' : 'Ocultar la sección Comidas';
+    mealsRow.dataset.off = String(off);
+  }).catch(() => {});
+  mealsRow?.addEventListener('click', async () => {
+    const off = mealsRow.dataset.off === 'true';
+    await setMealsDisabled(user.id, !off);
+    toast(off ? 'Comidas vuelve a estar en la barra.' : 'Ocultamos Comidas. La podés volver a mostrar desde acá.');
+    renderHerramientas(root, { user });
+  });
   root.querySelector('[data-action="profile"]')?.addEventListener('click', async () => askProfile(user, await loadAthleteProfile(user.id)));
 
   const countEl = root.querySelector('#ai-count');
