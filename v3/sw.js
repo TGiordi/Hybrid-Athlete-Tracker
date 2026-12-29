@@ -1,7 +1,7 @@
 /* HAT v3 · Service worker
    Archivos propios: primero red y, sin conexión, la copia guardada.
    Supabase y otros servicios no pasan por la caché. */
-const VERSION = 'hat3-v13';
+const VERSION = 'hat3-v14';
 const SHELL = [
   './',
   './index.html',
@@ -23,6 +23,7 @@ const SHELL = [
   './js/install.js',
   './js/landing.js',
   './js/main.js',
+  './js/meals.js',
   './js/native.js',
   './js/report-fonts.js',
   './js/report.js',
@@ -36,6 +37,7 @@ const SHELL = [
   './js/ui.js',
   './js/views/actividad.js',
   './js/views/coach.js',
+  './js/views/comidas.js',
   './js/views/cronometro.js',
   './js/views/fin.js',
   './js/views/guia.js',
@@ -43,6 +45,7 @@ const SHELL = [
   './js/views/historial.js',
   './js/views/hoy.js',
   './js/views/picker.js',
+  './js/views/plancomidas.js',
   './js/views/progreso.js',
   './js/views/recorrido.js',
   './js/views/rutina.js',
