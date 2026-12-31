@@ -89,11 +89,16 @@ async function submit(event) {
       const { data, error } = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: APP_URL } });
       if (error) throw error;
       if (data.session) closeAuth();
-      else showMessage('Te mandamos un mail para confirmar la cuenta. Después ya podés ingresar.', 'ok');
+      else if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+        // Ese mail ya tiene cuenta: el servidor no manda ningún correo, así que lo llevamos a ingresar.
+        setMode('ingresar');
+        $('auth-pass').value = '';
+        showMessage('Ese email ya tiene una cuenta en HAT. Ingresá con tu contraseña. Si no te la acordás, tocá "¿Olvidaste tu contraseña?" y te mandamos un link para cambiarla.', 'ok');
+      } else showMessage('Te mandamos un mail para confirmar la cuenta. Puede tardar unos minutos: revisá también Spam o Promociones. Después ya podés ingresar.', 'ok');
     } else if (mode === 'recuperar') {
       const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: APP_URL });
       if (error) throw error;
-      showMessage('Si el email tiene una cuenta, te llega un link para cambiar la contraseña.', 'ok');
+      showMessage('Si el email tiene una cuenta, te llega un link para cambiar la contraseña. Puede tardar unos minutos: revisá también Spam o Promociones.', 'ok');
     } else if (mode === 'nueva') {
       const { error } = await supabase.auth.updateUser({ password });
       if (error) throw error;
@@ -104,7 +109,7 @@ async function submit(event) {
     showMessage(authErrorMessage(error));
   } finally {
     btn.disabled = false;
-    btn.textContent = label;
+    btn.textContent = TEXTS[mode]?.submit || label; // si cambió de modo (por ejemplo, a Ingresar), el botón dice lo nuevo
   }
 }
 
