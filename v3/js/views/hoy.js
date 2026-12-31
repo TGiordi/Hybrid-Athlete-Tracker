@@ -6,7 +6,7 @@ import {
   getWarmupDone, setWarmupDone, fmtRest, groupMembers, getTempChanges, setTempChanges, applyChanges, describeChange,
 } from '../data.js';
 import { loadActivities, loadRoutes } from '../activity.js';
-import { openManual, ICON as ACT_ICON, activityTitle, activityDetail } from './actividad.js';
+import { openManual, editActivity, activityRow } from './actividad.js';
 import { openAdjust } from './coach.js';
 import { getActiveSession, startSession, localDate } from '../session.js';
 import { openSheet } from './status.js';
@@ -161,7 +161,7 @@ export async function renderHoy(root, { user }) {
       </section>`}
       <section class="section">
         <div class="row-between"><h2 class="h2">Otros entrenamientos</h2><button type="button" class="btn btn-pill" id="add-other">Anotar</button></div>
-        ${dayActs.length ? `<ul class="acts">${dayActs.map((a) => `<li class="act-row">${ACT_ICON[a.kind] || ''}<div class="grow"><span class="ex-name">${esc(activityTitle(a))}</span><span class="ex-meta">${esc(activityDetail(a))}</span></div></li>`).join('')}</ul>`
+        ${dayActs.length ? `<ul class="acts">${dayActs.map((a) => activityRow(a, { when: false })).join('')}</ul>`
           : '<p class="muted small">Partidos, fútbol, bici, trote o cualquier otra actividad de este día.</p>'}
       </section>`;
 
@@ -191,6 +191,12 @@ export async function renderHoy(root, { user }) {
     root.querySelectorAll('[data-guide]').forEach((b) => b.addEventListener('click', () => openGuide(list[Number(b.dataset.guide)], { userId: user.id })));
     root.querySelector('#start')?.addEventListener('click', () => openStart({ user, dayKey, title, list, changes: temp }));
     root.querySelector('#undo-temp')?.addEventListener('click', async () => { await setTempChanges(user.id, localDate(date.getTime()), dayKey, []); toast('Volviste a la rutina de siempre.'); draw(); });
+    root.querySelectorAll('[data-actedit]').forEach((b) => b.addEventListener('click', async () => {
+      const a = acts.find((x) => x.client_id === b.dataset.actedit);
+      if (!a) return;
+      const routes = await loadRoutes(user.id);
+      editActivity(user, routes, a, () => draw(), (gone) => { acts.splice(acts.indexOf(gone), 1); draw(); });
+    }));
     root.querySelector('#add-other').addEventListener('click', async () => {
       const routes = await loadRoutes(user.id);
       openManual(user, routes, (row) => { acts.unshift(row); draw(); }, date);

@@ -1,7 +1,7 @@
 // Actividad: empezar un recorrido, anotar otros entrenamientos, trayectos y últimos registros.
 import { esc, toast } from '../ui.js';
 import {
-  KINDS, SPORTS, INTENSITIES, loadActivities, loadRoutes, saveRoute, deleteRoute, addManualActivity,
+  KINDS, SPORTS, INTENSITIES, loadActivities, loadRoutes, saveRoute, deleteRoute, addManualActivity, updateActivity, deleteActivity,
   getOpenActivity, startActivity, averages, fmtKm, fmtKmh, fmtPace, fmtHms, estimate,
 } from '../activity.js';
 import { selectButton, pickOption } from './picker.js';
@@ -24,6 +24,22 @@ export function activityTitle(r) {
   if (r.title) return r.title;
   return { bici: 'Bici', trote: 'Correr', caminata: 'Caminata', deporte: 'Entrenamiento' }[r.kind] || 'Actividad';
 }
+const EDIT_ICO = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"></path></svg>';
+// Fila de un entrenamiento con su botón para editarlo (se usa en Hoy, Actividad e Historial).
+export function activityRow(r, { when = true } = {}) {
+  return `<li class="act-row">${ICON[r.kind] || ''}<div class="grow"><span class="ex-name">${esc(activityTitle(r))}</span><span class="ex-meta">${when ? whenText(r.started_at) : esc(activityDetail(r))}${when && r.note ? ` · ${esc(r.note)}` : ''}</span></div>
+    ${when ? `<div class="act-num"><strong>${r.kind === 'deporte' || !Number(r.distance_m) ? fmtHms(r.duration_seconds) : fmtKm(r.distance_m)}</strong><span class="ex-meta">${esc(activityDetail(r))}</span></div>` : ''}
+    <button type="button" class="icon-btn sm" data-actedit="${esc(r.client_id)}" aria-label="Editar ${esc(activityTitle(r))}">${EDIT_ICO}</button></li>`;
+}
+
+// Separa "Partido de voley: Copa, fecha 2" en el deporte y el nombre que le puso la persona.
+function splitTitle(title) {
+  const t = String(title || '');
+  const sport = [...SPORTS].sort((a, b) => b.length - a.length).find((s) => t === s || t.startsWith(`${s}: `));
+  if (sport) return { sport, custom: t.slice(sport.length).replace(/^:\s*/, '') };
+  return { sport: 'Otro', custom: t };
+}
+
 export function activityDetail(r) {
   if (r.kind === 'deporte') return `${fmtHms(r.duration_seconds)}${r.intensity ? `, ${r.intensity.toLowerCase()}` : ''}`;
   const t = r.moving_seconds || r.duration_seconds;
@@ -63,9 +79,7 @@ export async function renderActividad(root, { user }) {
         <button type="button" class="icon-btn sm" data-redit="${r.id}" aria-label="Editar ${esc(r.name)}"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"></path></svg></button>
       </li>`)).join('');
 
-    const recent = list.slice(0, 6).map((r) => `
-      <li class="act-row">${ICON[r.kind] || ''}<div class="grow"><span class="ex-name">${esc(activityTitle(r))}</span><span class="ex-meta">${whenText(r.started_at)}</span></div>
-        <div class="act-num"><strong>${r.kind === 'deporte' || !Number(r.distance_m) ? fmtHms(r.duration_seconds) : fmtKm(r.distance_m)}</strong><span class="ex-meta">${esc(activityDetail(r))}</span></div></li>`).join('');
+    const recent = list.slice(0, 6).map((r) => activityRow(r)).join('');
 
     root.innerHTML = `
       <section>
@@ -102,6 +116,10 @@ export async function renderActividad(root, { user }) {
   function bind() {
     root.querySelectorAll('[data-start]').forEach((b) => b.addEventListener('click', () => chooseStart(b.dataset.start)));
     root.querySelector('#manual').addEventListener('click', () => openManual(user, routes, (row) => { list.unshift(row); draw(); }));
+    root.querySelectorAll('[data-actedit]').forEach((b) => b.addEventListener('click', () => {
+      const r = list.find((x) => x.client_id === b.dataset.actedit);
+      if (r) editActivity(user, routes, r, () => { list.sort((x, y) => y.started_at.localeCompare(x.started_at)); draw(); }, (gone) => { list.splice(list.indexOf(gone), 1); draw(); });
+    }));
     root.querySelectorAll('[data-filter]').forEach((b) => b.addEventListener('click', () => { filter = b.dataset.filter; draw(); }));
     root.querySelector('#route-add').addEventListener('click', async () => {
       const r = await saveRoute(user.id, { name: 'Nuevo trayecto', km: 5, kind: 'bici' });
@@ -137,37 +155,52 @@ export async function renderActividad(root, { user }) {
 }
 
 // Hoja para anotar a mano: un partido, otro deporte o un trayecto hecho sin GPS.
-export function openManual(user, routes, onSaved, onDate = null) {
-  let kind = 'deporte';
-  let sport = SPORTS[0];
-  let intensity = 'Media';
+// Editar un entrenamiento ya anotado: el mismo formulario, con sus datos cargados.
+export function editActivity(user, routes, row, onSaved, onDeleted) {
+  openManual(user, routes, onSaved, null, { row, onDeleted });
+}
+
+export function openManual(user, routes, onSaved, onDate = null, { row = null, onDeleted = null } = {}) {
+  const editing = Boolean(row);
+  const gps = editing && row.source !== 'manual';
+  let kind = row?.kind || 'deporte';
+  const parts = row && row.kind === 'deporte' ? splitTitle(row.title) : { sport: SPORTS[0], custom: '' };
+  let sport = parts.sport;
+  let intensity = row?.intensity || 'Media';
   const now = new Date();
   const today = new Date();
   let startDefault = new Date(now.getTime() - 3600e3);
   if (onDate && new Date(onDate).toDateString() !== today.toDateString()) { startDefault = new Date(onDate); startDefault.setHours(19, 0, 0, 0); }
+  if (row) startDefault = new Date(row.started_at);
+  const durMin = row ? Math.max(1, Math.round((row.duration_seconds || 60) / 60)) : 60;
+  const kmVal = row && Number(row.distance_m) ? (row.distance_m / 1000).toFixed(1) : '';
+  const routeName = row?.route_id ? routes.find((r) => r.id === row.route_id) : null;
   const sheet = openSheet(`
-    <h2 id="man-title">Anotar entrenamiento</h2>
-    <div class="segmented" role="radiogroup" aria-label="Tipo">
+    <h2 id="man-title">${editing ? 'Editar entrenamiento' : 'Anotar entrenamiento'}</h2>
+    ${gps ? '<p class="muted small">Lo grabaste con el GPS: el recorrido queda como está, pero podés corregir los datos.</p>' : ''}
+    <div class="segmented" role="radiogroup" aria-label="Tipo" ${gps ? 'hidden' : ''}>
       ${['deporte', 'bici', 'trote', 'caminata'].map((k) => `<button type="button" role="radio" data-mkind="${k}" aria-checked="${k === kind}">${KINDS[k].label}</button>`).join('')}
     </div>
     <div class="man-sport">
       <div class="chips-wrap" role="radiogroup" aria-label="Deporte">${SPORTS.map((s) => `<button type="button" role="radio" class="chip" data-sport="${esc(s)}" aria-checked="${s === sport}">${esc(s)}</button>`).join('')}</div>
-      <label class="field">Nombre (opcional)<input class="input" id="m-title" placeholder="Ej.: Copa Roberto Micheli, fecha 2"></label>
+      <label class="field">Nombre (opcional)<input class="input" id="m-title" value="${esc(parts.custom)}" placeholder="Ej.: Copa Roberto Micheli, fecha 2"></label>
     </div>
     <div class="man-route" hidden>
-      <div class="field"><span>Trayecto</span>
-        ${selectButton('m-route', 'Sin trayecto guardado', 'Trayecto')}</div>
-      <label class="field">Distancia en km<input class="input" id="m-km" type="number" inputmode="decimal" step="0.1" min="0"></label>
+      ${editing ? `<label class="field">Nombre (opcional)<input class="input" id="m-rtitle" value="${esc(row.kind !== 'deporte' ? (row.title || '') : '')}" placeholder="Ej.: Casa al trabajo"></label>` : ''}
+      <div class="field" ${gps ? 'hidden' : ''}><span>Trayecto</span>
+        ${selectButton('m-route', routeName ? `${routeName.name} (${fmtKm(routeName.distance_m)})` : 'Sin trayecto guardado', 'Trayecto')}</div>
+      <label class="field">Distancia en km<input class="input" id="m-km" type="number" inputmode="decimal" step="0.1" min="0" value="${kmVal}"></label>
     </div>
     <div class="two date-dur">
       <label class="field">Cuándo empezó<input class="input" id="m-start" type="datetime-local" value="${toLocalInput(startDefault)}"></label>
-      <label class="field">Duración (min)<input class="input" id="m-dur" type="number" inputmode="numeric" min="1" value="60"></label>
+      <label class="field">Duración (min)<input class="input" id="m-dur" type="number" inputmode="numeric" min="1" value="${durMin}"></label>
     </div>
     <div class="man-sport"><span class="muted small">Intensidad</span>
       <div class="segmented" role="radiogroup" aria-label="Intensidad">${INTENSITIES.map((i) => `<button type="button" role="radio" data-int="${i}" aria-checked="${i === intensity}">${i}</button>`).join('')}</div></div>
-    <label class="field">Comentario (opcional)<input class="input" id="m-note" placeholder="Ej.: jugué de central, terminé con molestia en la rodilla"></label>
-    <button type="button" class="btn btn-primary btn-block" data-save>Guardar</button>
-    <button type="button" class="btn btn-ghost" data-close>Cancelar</button>`, { labelledBy: 'man-title' });
+    <label class="field">Comentario (opcional)<input class="input" id="m-note" value="${esc(row?.note || '')}" placeholder="Ej.: jugué de central, terminé con molestia en la rodilla"></label>
+    <button type="button" class="btn btn-primary btn-block" data-save>${editing ? 'Guardar cambios' : 'Guardar'}</button>
+    ${editing ? '<button type="button" class="btn btn-outline btn-block danger" data-del>Borrar este entrenamiento</button>' : ''}
+    <button type="button" class="btn btn-ghost btn-block" data-close>Cancelar</button>`, { labelledBy: 'man-title' });
   const el = sheet.el;
   const $ = (s) => el.querySelector(s);
   const sync = () => {
@@ -184,7 +217,7 @@ export function openManual(user, routes, onSaved, onDate = null) {
     intensity = b.dataset.int;
     el.querySelectorAll('[data-int]').forEach((x) => x.setAttribute('aria-checked', String(x.dataset.int === intensity)));
   }));
-  let routeId = '';
+  let routeId = row?.route_id || '';
   $('#m-route').addEventListener('click', async () => {
     const v = await pickOption({ title: 'Trayecto', value: routeId, options: [{ value: '', label: 'Sin trayecto guardado' }, ...routes.map((r) => ({ value: r.id, label: r.name, meta: fmtKm(r.distance_m) }))] });
     if (v == null) return;
@@ -200,18 +233,56 @@ export function openManual(user, routes, onSaved, onDate = null) {
     const start = new Date($('#m-start').value);
     if (Number.isNaN(start.getTime())) { toast('Revisá la fecha y hora.'); return; }
     const custom = $('#m-title').value.trim();
-    const row = await addManualActivity({
+    const km = kind === 'deporte' ? null : parseFloat(String($('#m-km').value).replace(',', '.')) || null;
+    if (editing) {
+      const secs = dur * 60;
+      const sportTitle = sport === 'Otro' && custom ? custom : (custom ? `${sport}: ${custom}` : sport);
+      const values = {
+        kind,
+        title: kind === 'deporte' ? sportTitle : ($('#m-rtitle')?.value.trim() || routes.find((r) => r.id === routeId)?.name || null),
+        started_at: start.toISOString(), ended_at: new Date(start.getTime() + secs * 1000).toISOString(),
+        duration_seconds: secs,
+        moving_seconds: kind === 'deporte' ? null : (gps && row.moving_seconds ? Math.min(row.moving_seconds, secs) : secs),
+        distance_m: km ? Math.round(km * 1000) : null,
+        route_id: kind === 'deporte' ? null : (routeId || null),
+        intensity: kind === 'deporte' ? intensity : null,
+        note: $('#m-note').value.trim() || null,
+      };
+      await updateActivity(user.id, row, values);
+      Object.assign(row, values);
+      sheet.close();
+      toast('Cambios guardados.');
+      if (onSaved) onSaved(row);
+      return;
+    }
+    const saved = await addManualActivity({
       userId: user.id, kind,
       title: kind === 'deporte' ? (custom ? `${sport}: ${custom}` : sport) : (routes.find((r) => r.id === routeId)?.name || ''),
       startedAt: start, durationMin: dur,
-      distanceKm: kind === 'deporte' ? null : parseFloat(String($('#m-km').value).replace(',', '.')) || null,
+      distanceKm: km,
       routeId: kind === 'deporte' ? null : (routeId || null),
       intensity: kind === 'deporte' ? intensity : null,
       note: $('#m-note').value.trim(),
     });
     sheet.close();
     toast('Guardado.');
-    if (onSaved) onSaved(row);
+    if (onSaved) onSaved(saved);
+  });
+  $('[data-del]')?.addEventListener('click', () => {
+    sheet.close();
+    const ask = openSheet(`<h2 id="del-title">¿Borrar este entrenamiento?</h2>
+      <p>${esc(activityTitle(row))}, ${esc(whenText(row.started_at))}. No se puede deshacer.</p>
+      <button type="button" class="btn btn-primary btn-block danger-fill" data-a="del">Borrar</button>
+      <button type="button" class="btn btn-ghost btn-block" data-a="no">Cancelar</button>`, { labelledBy: 'del-title' });
+    ask.el.addEventListener('click', async (e) => {
+      const a = e.target.closest('[data-a]')?.dataset.a;
+      if (!a) return;
+      ask.close();
+      if (a !== 'del') return;
+      await deleteActivity(user.id, row);
+      toast('Borrado.');
+      if (onDeleted) onDeleted(row);
+    });
   });
   sync();
 }
