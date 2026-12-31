@@ -30,9 +30,9 @@ const $ = (id) => document.getElementById(id);
 
 const TEXTS = {
   ingresar: { title: 'Bienvenido, atleta', submit: 'Ingresar', switch: 'Crear cuenta', pass: true, email: true, forgot: true, autocomplete: 'current-password' },
-  crear: { title: 'Creá tu cuenta', submit: 'Crear cuenta', switch: 'Ya tengo cuenta', pass: true, email: true, forgot: false, autocomplete: 'new-password' },
+  crear: { title: 'Creá tu cuenta', submit: 'Crear cuenta', switch: 'Ya tengo cuenta', pass: true, confirm: true, email: true, forgot: false, autocomplete: 'new-password' },
   recuperar: { title: 'Cambiar contraseña', submit: 'Mandarme el link', switch: 'Volver a ingresar', pass: false, email: true, forgot: false },
-  nueva: { title: 'Elegí tu nueva contraseña', submit: 'Guardar contraseña', switch: '', pass: true, email: false, forgot: false, autocomplete: 'new-password' }
+  nueva: { title: 'Elegí tu nueva contraseña', submit: 'Guardar contraseña', switch: '', pass: true, confirm: true, email: false, forgot: false, autocomplete: 'new-password' }
 };
 
 function setMode(next) {
@@ -43,6 +43,8 @@ function setMode(next) {
   $('auth-switch').textContent = t.switch;
   $('auth-switch').hidden = !t.switch;
   $('auth-pass-field').hidden = !t.pass;
+  $('auth-pass2-field').hidden = !t.confirm;
+  $('auth-pass2').value = '';
   $('auth-email-field').hidden = !t.email;
   $('auth-forgot').hidden = !t.forgot;
   if (t.autocomplete) $('auth-pass').setAttribute('autocomplete', t.autocomplete);
@@ -76,6 +78,7 @@ async function submit(event) {
   const needsPass = TEXTS[mode].pass;
   if (needsEmail && !/^\S+@\S+\.\S+$/.test(email)) return showMessage('Escribí un email válido.');
   if (needsPass && password.length < 8) return showMessage('La contraseña tiene que tener al menos 8 caracteres.');
+  if (TEXTS[mode].confirm && $('auth-pass2').value !== password) { $('auth-pass2').focus(); return showMessage('Las contraseñas no coinciden. Escribí la misma en los dos campos.'); }
 
   btn.disabled = true;
   const label = btn.textContent;
@@ -125,6 +128,7 @@ export function initLanding() {
     const input = $('auth-pass');
     const show = input.type === 'password';
     input.type = show ? 'text' : 'password';
+    $('auth-pass2').type = input.type; // el ojo muestra las dos, para compararlas
     $('auth-eye').setAttribute('aria-pressed', String(show));
     $('auth-eye').setAttribute('aria-label', show ? 'Ocultar contraseña' : 'Mostrar contraseña');
   });
