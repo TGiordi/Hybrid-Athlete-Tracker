@@ -49,8 +49,8 @@ export function activityDetail(r) {
 }
 
 export async function renderActividad(root, { user }) {
+  // Con un recorrido en curso no se redirige sola (así "atrás" desde el recorrido funciona): se avisa arriba.
   const open = await getOpenActivity();
-  if (open) { location.hash = '#/recorrido'; return; }
   root.innerHTML = '<p class="muted" aria-busy="true">Cargando…</p>';
   const [list, routes] = await Promise.all([loadActivities(user.id), loadRoutes(user.id)]);
   let filter = 'bici';
@@ -85,7 +85,9 @@ export async function renderActividad(root, { user }) {
       <section>
         <h1 class="h1">Actividad</h1>
         <p class="muted">Recorridos con el GPS del celular y otros entrenamientos.</p>
-        <div class="start-grid">
+        ${open ? `<div class="card pad open-rec"><div class="grow"><strong>${esc(KINDS[open.kind]?.label || 'Recorrido')} en curso</strong><span class="muted small">${open.pausedAt ? 'En pausa' : 'Grabando'}</span></div>
+          <a class="btn btn-primary" href="#/recorrido">Volver al recorrido</a></div>` : ''}
+        <div class="start-grid" ${open ? 'hidden' : ''}>
           <button type="button" class="start-btn" data-start="bici">${ICON.bici}<span>Salir en bici</span></button>
           <button type="button" class="start-btn" data-start="trote">${ICON.trote}<span>Salir a correr</span></button>
           <button type="button" class="start-btn" data-start="caminata">${ICON.caminata}<span>Salir a caminar</span></button>

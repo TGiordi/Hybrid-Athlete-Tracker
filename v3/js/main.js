@@ -1,7 +1,7 @@
 // HAT v3 · punto de entrada.
 import { supabase } from './config.js';
 import { applyTheme, resolved } from './theme.js';
-import { initLanding, startTypewriter, openAuth } from './landing.js';
+import { initLanding, startTypewriter, openAuth, startRecovery, recoveryPending } from './landing.js';
 import { renderHerramientas } from './views/herramientas.js';
 import { renderRutina } from './views/rutina.js';
 import { renderActividad } from './views/actividad.js';
@@ -14,7 +14,10 @@ import { renderHoy } from './views/hoy.js';
 import { renderComidas } from './views/comidas.js';
 import { renderPlanComidas } from './views/plancomidas.js';
 import { renderCompras } from './views/compras.js';
+import { renderAvisos } from './views/avisos.js';
 import { loadMealPlan, applyMealsTab } from './meals.js';
+import { offerOpenInApp, handleLink, takePendingRoute } from './applink.js';
+import { initReminders } from './reminders.js';
 import { renderSesion, initSessionTimers } from './views/sesion.js';
 import { renderFin } from './views/fin.js';
 import { mountSyncChip, checkRecovery } from './views/status.js';
@@ -37,6 +40,7 @@ const ROUTES = {
   comidas: renderComidas,
   'plan-comidas': renderPlanComidas,
   compras: renderCompras,
+  avisos: renderAvisos,
   sesion: renderSesion,
   fin: renderFin,
   rutina: renderRutina,
@@ -49,7 +53,7 @@ const ROUTES = {
   cronometro: renderCronometro
 };
 // Pestaña de la barra que queda marcada en cada ruta.
-const TAB_OF = { 'plan-comidas': 'comidas', compras: 'comidas', cronometro: 'herramientas', sesion: 'hoy', fin: 'hoy', rutina: 'hoy', recorrido: 'actividad', historial: 'actividad' };
+const TAB_OF = { 'plan-comidas': 'comidas', compras: 'comidas', avisos: 'herramientas', cronometro: 'herramientas', sesion: 'hoy', fin: 'hoy', rutina: 'hoy', recorrido: 'actividad', historial: 'actividad' };
 
 let currentUser = null;
 let cleanup = null;   // lo que deja la pantalla anterior (intervalos, etc.)
@@ -105,6 +109,10 @@ function showApp(user) {
   if (!location.hash) history.replaceState(null, '', '#/hoy');
   // Si la persona eligió no usar Comidas, la pestaña no se muestra.
   loadMealPlan(user.id).then(applyMealsTab).catch(() => {});
+  // Avisos del día (en la app de Android) y, si se abrió desde un aviso, la pantalla que corresponde.
+  initReminders(user).catch(() => {});
+  const linked = takePendingRoute();
+  if (linked) history.replaceState(null, '', linked);
   if (!started) {
     started = true;
     initSync();
@@ -148,9 +156,19 @@ window.addEventListener('hashchange', async (e) => {
 });
 
 initLanding();
+// Links hat:// en la app (mail de HAT, avisos) y, en el navegador de un Android, ofrecer seguir en la app.
+window.addEventListener('hat:refrescar', () => { if (currentUser && ['comidas', 'hoy'].includes(currentRoute())) render(); });
+window.addEventListener('hat:link', (e) => handleLink(e.detail, { loggedIn: Boolean(currentUser) }));
+setTimeout(offerOpenInApp, 900);
+window.addEventListener('hat:recuperada', async () => {
+  const { data } = await supabase.auth.getSession();
+  if (data.session?.user) showApp(data.session.user);
+});
 
 supabase.auth.onAuthStateChange((event, session) => {
-  if (event === 'PASSWORD_RECOVERY') { openAuth('nueva'); return; }
+  if (event === 'PASSWORD_RECOVERY') { currentUser = null; showLanding(); startRecovery(); return; }
+  // Con el cambio de contraseña pendiente no se entra a la app (aunque se recargue la página).
+  if (session?.user && recoveryPending()) { currentUser = null; showLanding(); openAuth('nueva'); return; }
   if (session?.user) {
     if (currentUser?.id !== session.user.id) showApp(session.user);
   } else {

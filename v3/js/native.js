@@ -209,5 +209,25 @@ export function initNative() {
     app?.addListener('backButton', () => { goBack(); });
     // Al volver a la app se sincroniza enseguida y se redibuja.
     app?.addListener('resume', () => { window.dispatchEvent(new Event('online')); document.dispatchEvent(new Event('hat:resume')); });
+    // Links hat:// (desde el mail de HAT o al tocar un aviso).
+    app?.addListener('appUrlOpen', (e) => { if (e?.url) window.dispatchEvent(new CustomEvent('hat:link', { detail: e.url })); });
+    app?.getLaunchUrl?.().then((r) => { if (r?.url) setTimeout(() => window.dispatchEvent(new CustomEvent('hat:link', { detail: r.url })), 0); }).catch(() => {});
   } catch { /* sin plugin App */ }
+}
+
+// ---------- Avisos del día (solo en la app de Android) ----------
+export async function setNativeReminders(items) {
+  const p = plugin('HatAlarm');
+  if (!p?.setReminders) return null;
+  try { return await p.setReminders({ items }); } catch { return null; }
+}
+export async function takeReminderDone() {
+  const p = plugin('HatAlarm');
+  if (!p?.takeDone) return [];
+  try { const r = await p.takeDone(); return Array.isArray(r?.items) ? r.items : []; } catch { return []; }
+}
+export async function ensureNotifyPermission() {
+  const p = plugin('HatAlarm');
+  if (!p?.ensurePermission) return false;
+  try { return Boolean((await p.ensurePermission())?.granted); } catch { return false; }
 }

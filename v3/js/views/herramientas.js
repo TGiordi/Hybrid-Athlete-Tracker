@@ -56,8 +56,9 @@ export async function renderHerramientas(root, { user }) {
     </section>
 
     <section class="section">
-      <h2 class="h2">Comidas</h2>
+      <h2 class="h2">Comidas y avisos</h2>
       <ul class="list card">
+        ${row({ title: 'Avisos', hint: 'Hora de cada comida, lo que hay que dejar listo y tus recordatorios', href: '#/avisos' })}
         ${row({ title: 'Plan de comidas', hint: 'Momentos del día, opciones, semanas y consejos', href: '#/plan-comidas' })}
         ${row({ title: 'Ocultar la sección Comidas', hint: 'Si no la usás, sale de la barra', action: 'meals-toggle' })}
       </ul>

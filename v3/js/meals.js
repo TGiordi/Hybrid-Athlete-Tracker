@@ -8,6 +8,9 @@ import { localDate } from './session.js';
 
 export const PREP_WHEN = { noche: 'la noche anterior', dia: 'el día anterior' };
 
+// Avisa que cambió algo de las comidas (para reprogramar los avisos).
+const changed = () => { try { window.dispatchEvent(new Event('hat:comidas-cambio')); } catch { /* sin ventana */ } };
+
 export const newMealId = (prefix = 'm') => `${prefix}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 // Momentos del día con los que arranca un plan nuevo.
@@ -80,6 +83,7 @@ export async function saveMealPlan(userId, plan) {
   await kvSet(`comidas_${userId}`, clean);
   await enqueue({ kind: 'upsert', table: 'meal_plans', rows: [{ user_id: userId, plan: clean, updated_at: new Date().toISOString() }], onConflict: 'user_id', label: 'Plan de comidas' });
   applyMealsTab(clean);
+  changed();
   return clean;
 }
 
@@ -90,12 +94,14 @@ export async function setMealsDisabled(userId, disabled) {
   if (disabled) await enqueue({ kind: 'upsert', table: 'meal_plans', rows: [{ user_id: userId, plan: { disabled: true }, updated_at: new Date().toISOString() }], onConflict: 'user_id', label: 'Comidas' });
   else await enqueue({ kind: 'delete', table: 'meal_plans', eq: { user_id: userId }, label: 'Comidas' });
   applyMealsTab(value);
+  changed();
 }
 // Borra el plan cargado; la sección vuelve a preguntar si tenés uno.
 export async function deleteMealPlan(userId) {
   await kvSet(`comidas_${userId}`, null);
   await enqueue({ kind: 'delete', table: 'meal_plans', eq: { user_id: userId }, label: 'Plan de comidas' });
   applyMealsTab(null);
+  changed();
 }
 export function applyMealsTab(plan) {
   const tab = document.querySelector('.tabbar [data-tab="comidas"]');
@@ -224,6 +230,7 @@ export async function saveMealLog(userId, date, slotId, values) {
     kind: 'upsert', table: 'meal_logs', onConflict: 'user_id,date,slot_id', label: 'Comidas',
     rows: [{ user_id: userId, date: day, slot_id: slotId, dish_id: row.dish_id ?? null, dish_name: row.dish_name ?? null, done: Boolean(row.done), kcal: row.kcal ?? null, protein: row.protein ?? null, updated_at: new Date().toISOString() }],
   });
+  changed();
   return logs;
 }
 
@@ -233,4 +240,4 @@ export { addDays, parseDate };
 
 // Lo que se dejó listo: solo en el celular, como la entrada en calor.
 export const getPrepDone = (userId, date) => kvGet(`comidas_prep_${userId}_${localDate(date.getTime())}`).then((v) => v || {});
-export const setPrepDone = (userId, date, value) => kvSet(`comidas_prep_${userId}_${localDate(date.getTime())}`, value);
+export const setPrepDone = (userId, date, value) => kvSet(`comidas_prep_${userId}_${localDate(date.getTime())}`, value).then((r) => { changed(); return r; });

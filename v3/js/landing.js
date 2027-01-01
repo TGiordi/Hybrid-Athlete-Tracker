@@ -42,6 +42,7 @@ function setMode(next) {
   $('auth-submit').textContent = t.submit;
   $('auth-switch').textContent = t.switch;
   $('auth-switch').hidden = !t.switch;
+  $('auth-close').textContent = next === 'nueva' ? 'Cancelar' : 'Cerrar';
   $('auth-pass-field').hidden = !t.pass;
   $('auth-pass2-field').hidden = !t.confirm;
   $('auth-pass2').value = '';
@@ -67,6 +68,19 @@ export function openAuth(nextMode = 'ingresar') {
 export function closeAuth() {
   $('auth').hidden = true;
   $('auth-pass').value = '';
+}
+
+// Cambio de contraseña pendiente: el link del mail deja la sesión abierta, pero la app no se usa
+// hasta elegir la contraseña nueva. Si se cancela, se cierra la sesión.
+const RECOVERY_KEY = 'hat_recuperacion';
+export const recoveryPending = () => { try { return localStorage.getItem(RECOVERY_KEY) === '1'; } catch { return false; } };
+export function startRecovery() { try { localStorage.setItem(RECOVERY_KEY, '1'); } catch { /* nada */ } openAuth('nueva'); }
+function endRecovery() { try { localStorage.removeItem(RECOVERY_KEY); } catch { /* nada */ } }
+async function cancelRecovery() {
+  endRecovery();
+  closeAuth();
+  await supabase.auth.signOut().catch(() => {});
+  toast('No cambiaste la contraseña. Cerramos la sesión.');
 }
 
 async function submit(event) {
@@ -105,8 +119,10 @@ async function submit(event) {
     } else if (mode === 'nueva') {
       const { error } = await supabase.auth.updateUser({ password });
       if (error) throw error;
+      endRecovery();
       closeAuth();
       toast('Contraseña actualizada.');
+      window.dispatchEvent(new Event('hat:recuperada')); // ahora sí se abre la app
     }
   } catch (error) {
     showMessage(authErrorMessage(error));
@@ -121,9 +137,12 @@ export function initLanding() {
   $('auth-form').addEventListener('submit', submit);
   $('auth-switch').addEventListener('click', () => setMode(mode === 'ingresar' ? 'crear' : 'ingresar'));
   $('auth-forgot').addEventListener('click', () => setMode('recuperar'));
-  $('auth-close').addEventListener('click', closeAuth);
+  $('auth-close').addEventListener('click', () => (mode === 'nueva' ? cancelRecovery() : closeAuth()));
   $('auth').addEventListener('click', (e) => { if (e.target.id === 'auth' && mode !== 'nueva') closeAuth(); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('auth').hidden && mode !== 'nueva') closeAuth(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || $('auth').hidden) return;
+    if (mode === 'nueva') cancelRecovery(); else closeAuth();
+  });
   $('auth-eye').addEventListener('click', () => {
     const input = $('auth-pass');
     const show = input.type === 'password';

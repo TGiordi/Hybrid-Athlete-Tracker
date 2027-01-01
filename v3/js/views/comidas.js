@@ -10,10 +10,12 @@ import { pickOption } from './picker.js';
 import { tap } from '../native.js';
 import { dishNutrition, fmtKcal } from '../nutrition.js';
 import { openMealCoach, askRecipe, COACH_ICON } from './mealcoach.js';
+import { loadReminderSettings, reminderLogs, setReminderDone, customFor } from '../reminders.js';
 
 const ICO = {
   check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>',
   swap: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h11l-3-3M17 17H6l3 3"></path></svg>',
+  bell: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"></path><path d="M10 20.5a2 2 0 0 0 4 0"></path></svg>',
   cart: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h2.5l2.2 10.5h10.6L20.5 7H7"></path><circle cx="9.5" cy="19" r="1.5"></circle><circle cx="17" cy="19" r="1.5"></circle></svg>',
   edit: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"></path><path d="M13.5 6.5l4 4"></path></svg>',
   clock: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"></circle><path d="M12 7.5V12l3 2"></path></svg>',
@@ -69,7 +71,11 @@ export async function renderComidas(root, { user }) {
     const date = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + selectedDay);
     const isToday = sameDay(date, today);
     const isPast = date < new Date(today.getFullYear(), today.getMonth(), today.getDate());
-    const [logs, prepDone] = await Promise.all([loadMealLogs(user.id, date), getPrepDone(user.id, date)]);
+    const [logs, prepDone, remSettings, remLogs] = await Promise.all([
+      loadMealLogs(user.id, date), getPrepDone(user.id, date),
+      loadReminderSettings(user.id).catch(() => null), reminderLogs(user.id, date).catch(() => ({})),
+    ]);
+    const rems = remSettings ? customFor(remSettings, date) : [];
     if (!alive) return;
     const meals = dayMeals(plan, date, logs);
     const prep = prepFor(plan, date);
@@ -119,7 +125,7 @@ export async function renderComidas(root, { user }) {
 
     const label = `${isToday ? 'Hoy, ' : ''}${DAY_NAMES[selectedDay].toLowerCase()} ${date.getDate()} de ${MONTHS[date.getMonth()]}`;
     root.innerHTML = `
-      <header class="view-header"><h1 class="h1 grow">Comidas</h1></header>
+      <header class="view-header"><h1 class="h1 grow">Comidas</h1><a class="icon-btn" href="#/avisos" aria-label="Avisos">${ICO.bell}</a></header>
       <div class="two meals-actions">
         <a class="btn btn-outline" href="#/compras">${ICO.cart}Compras</a>
         <a class="btn btn-outline" href="#/plan-comidas">${ICO.edit}Editar plan</a>
@@ -131,6 +137,11 @@ export async function renderComidas(root, { user }) {
         ${dayKcal ? `<p class="day-kcal"><strong>≈ ${esc(fmtKcal(dayKcal))}</strong> y ${dayProt} g de proteína en el día${canTick ? `. Comiste ≈ ${esc(fmtKcal(eaten))}` : ''}${notCounted ? `<span class="muted small">Sin contar ${notCounted === 1 ? 'una comida' : `${notCounted} comidas`} sin opción elegida.</span>` : ''}</p>` : ''}
         ${meals.length ? `<ul class="meal-list">${mealRows}</ul>` : '<p class="muted">Tu plan no tiene momentos del día. Agregalos en Editar plan.</p>'}
       </section>
+      ${rems.length ? `<section class="section card pad warm rem-today">
+        <div class="row-between"><h2 class="h2">Recordatorios</h2><span class="muted small">${rems.filter((r) => remLogs[r.id]).length} de ${rems.length}</span></div>
+        ${rems.map((r) => `<button type="button" class="warm-item" data-rem="${esc(r.id)}" aria-pressed="${Boolean(remLogs[r.id])}" ${canTick ? '' : 'disabled'}>
+          <span class="tick">${ICO.check}</span><span class="prep-text"><span>${esc(r.title)}</span><span class="muted small">${esc(r.time)}${r.note ? `, ${esc(r.note)}` : ''}</span></span></button>`).join('')}
+      </section>` : ''}
       <button type="button" class="btn btn-outline btn-block coach-btn section" id="ask-coach">${COACH_ICON}Preguntale al coach</button>
       ${prep.length ? `<section class="section card pad warm">
         <div class="row-between"><h2 class="h2">Para dejar listo ${isToday ? 'hoy' : 'este día'}</h2><span class="muted small">${prep.filter((p) => prepDone[p.key]).length} de ${prep.length}</span></div>
@@ -156,6 +167,11 @@ export async function renderComidas(root, { user }) {
     }));
     root.querySelectorAll('[data-meal]').forEach((b) => b.addEventListener('click', () => openMeal(meals[Number(b.dataset.meal)], date, canTick)));
     root.querySelectorAll('[data-swap]').forEach((b) => b.addEventListener('click', () => swapMeal(meals[Number(b.dataset.swap)], date)));
+    root.querySelectorAll('[data-rem]').forEach((b) => b.addEventListener('click', async () => {
+      await setReminderDone(user.id, date, b.dataset.rem, !remLogs[b.dataset.rem]);
+      tap('LIGHT');
+      draw();
+    }));
     root.querySelector('#ask-coach').addEventListener('click', () => openMealCoach(user, () => plan, { onPlanChange: planChanged }));
     root.querySelectorAll('[data-prep]').forEach((b) => b.addEventListener('click', async () => {
       const next = { ...prepDone, [b.dataset.prep]: !prepDone[b.dataset.prep] };

@@ -39,7 +39,11 @@ export async function renderRecorrido(root, { user }) {
     <p class="muted small section">${native
       ? 'Podés apagar la pantalla, guardar el celular o usar otras apps: HAT sigue midiendo y lo vas a ver en la notificación.'
       : 'En el navegador la pantalla queda encendida mientras grabás: si la bloqueás, deja de medir. Con la app de Android (Herramientas › Descargar la app) podés apagarla.'}</p>
-    <div class="section" id="perm" hidden><button type="button" class="btn btn-outline btn-block" id="settings">Abrir los permisos de ubicación</button></div>
+    <div class="section" id="perm" hidden>
+      <p class="muted small" id="perm-web">Para darle permiso, tocá el candado al lado de la dirección y activá la ubicación. Si no lo vas a grabar, descartalo.</p>
+      <button type="button" class="btn btn-outline btn-block" id="settings">Abrir los permisos de ubicación</button>
+      <button type="button" class="btn btn-ghost btn-block danger-text" id="discard-now">Descartar este recorrido</button>
+    </div>
     <div class="clock-actions section">
       <button type="button" class="btn btn-outline" id="pause">Pausar</button>
       <button type="button" class="btn btn-primary" id="finish">Terminar</button>
@@ -59,7 +63,9 @@ export async function renderRecorrido(root, { user }) {
     $('#metrics').innerHTML = [[fmtKm(distanceM), 'distancia'], [rate, act.kind === 'bici' ? 'velocidad media' : 'ritmo medio'], [fmtHms(movingSec), 'en movimiento']]
       .map(([v, l]) => `<div><strong>${v}</strong><span>${l}</span></div>`).join('');
     $('#track').innerHTML = trackSvg(act.points) || `<p class="muted center">${gps === 'sin-permiso' ? 'HAT no tiene permiso para usar la ubicación. Sin eso no puede medir el recorrido.' : (act.pausedAt ? 'En pausa.' : 'Esperando la señal del GPS…')}</p>`;
-    $('#perm').hidden = !(native && gps === 'sin-permiso');
+    $('#perm').hidden = gps !== 'sin-permiso';
+    $('#settings').hidden = !native;
+    $('#perm-web').hidden = native;
     const pill = $('#gps');
     pill.className = `gps-pill ${gps}`;
     pill.lastChild.textContent = { buscando: 'Buscando GPS', ok: 'GPS', debil: 'GPS débil', 'sin-permiso': 'Sin GPS' }[gps];
@@ -121,6 +127,7 @@ export async function renderRecorrido(root, { user }) {
   }));
   $('#pause').addEventListener('click', async () => { act = act.pausedAt ? await resumeActivity() : await pauseActivity(); await syncTracking(); draw(); });
   $('#settings').addEventListener('click', openLocationSettings);
+  $('#discard-now').addEventListener('click', async () => { await stopTracking(); await discardActivity(); toast('Recorrido descartado.'); location.hash = '#/actividad'; });
   $('#finish').addEventListener('click', openFinish);
 
   drawKind();

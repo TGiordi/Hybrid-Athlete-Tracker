@@ -7,6 +7,7 @@ import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
@@ -15,6 +16,7 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
+import org.json.JSONArray;
 
 /**
  * Alarma de fin de descanso de HAT.
@@ -90,6 +92,30 @@ public class HatAlarmPlugin extends Plugin {
         NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm != null) nm.cancel(id);
         call.resolve();
+    }
+
+    // ---------- Avisos del día (comidas, preparación, recordatorios) ----------
+    @PluginMethod
+    public void setReminders(PluginCall call) {
+        JSArray items = call.getArray("items");
+        Context ctx = getContext();
+        JSONArray next;
+        try { next = new JSONArray(items == null ? "[]" : items.toString()); } catch (Exception e) { next = new JSONArray(); }
+        HatReminderReceiver.cancelAll(ctx, HatReminderReceiver.loadItems(ctx));
+        HatReminderReceiver.saveItems(ctx, next);
+        boolean exact = HatReminderReceiver.scheduleAll(ctx, next);
+        JSObject ret = new JSObject();
+        ret.put("count", next.length());
+        ret.put("exact", exact);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void takeDone(PluginCall call) {
+        JSONArray done = HatReminderReceiver.takeDone(getContext());
+        JSObject ret = new JSObject();
+        try { ret.put("items", new JSArray(done.toString())); } catch (Exception e) { ret.put("items", new JSArray()); }
+        call.resolve(ret);
     }
 
     @PluginMethod
