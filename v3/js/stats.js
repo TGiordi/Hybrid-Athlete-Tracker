@@ -165,14 +165,18 @@ const shortDate = (s) => { const [, m, d] = s.split('-'); return `${Number(d)}/$
 const tipAttr = (t) => ` data-tip="${String(t).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')}"`;
 
 // points: [{ x: 'AAAA-MM-DD', y, tip? }]. Al tocar un punto se ve su valor (bindChartTips).
-export function lineChart(points, { unit = 'kg', w = 340, h = 200 } = {}) {
+// tight: el eje arranca cerca del valor más bajo (para el peso del cuerpo, que cambia poco).
+export function lineChart(points, { unit = 'kg', w = 340, h = 200, tight = false } = {}) {
   if (!points.length) return '';
   const L = 44; const R = 10; const T = 24; const B = 30;
   const max = Math.max(...points.map((p) => p.y));
   const min = Math.min(...points.map((p) => p.y));
-  const step = niceStep(Math.max(1, max - Math.min(min, max * 0.6)));
-  const lo = Math.max(0, Math.floor((Math.min(min, max * 0.6)) / step) * step);
-  const hi = Math.ceil(max / step) * step || step;
+  const pad = Math.max(0.5, (max - min) * 0.25);
+  const base = tight ? min - pad : Math.min(min, max * 0.6);
+  const top = tight ? max + pad : max;
+  const step = niceStep(Math.max(tight ? 0.5 : 1, top - base));
+  const lo = Math.max(0, Math.floor(base / step) * step);
+  const hi = Math.ceil(top / step) * step || step;
   const x = (i) => L + (points.length === 1 ? (w - L - R) / 2 : (i * (w - L - R)) / (points.length - 1));
   const y = (v) => T + (h - T - B) * (1 - (v - lo) / (hi - lo || 1));
   let grid = '';

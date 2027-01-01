@@ -9,6 +9,7 @@ import { dayIndex } from './data.js';
 import { loadMealPlan, dayMeals, prepFor, localMealLogs, saveMealLog, getPrepDone, setPrepDone, addDays, parseDate } from './meals.js';
 import { dishNutrition } from './nutrition.js';
 import { isNative, setNativeReminders, takeReminderDone, ensureNotifyPermission } from './native.js';
+import { normalizeWeightSettings, occursOn, loadWeights } from './weight.js';
 
 const DAYS_AHEAD = 10;
 export const DEFAULT_SETTINGS = { meals: { on: true, before: 0 }, prep: { on: true, time: '21:00' }, custom: [] };
@@ -25,6 +26,7 @@ function normalize(s) {
       days: Array.isArray(c.days) && c.days.length ? c.days.map(Number).filter((d) => d >= 0 && d <= 6) : [0, 1, 2, 3, 4, 5, 6],
       on: c.on !== false,
     })),
+    weight: normalizeWeightSettings(v.weight),
     asked: Boolean(v.asked),
   };
 }
@@ -92,6 +94,7 @@ function idOf(ref) {
 
 export async function buildReminders(userId, settings, plan) {
   const items = [];
+  const weighed = settings.weight.on ? new Set((await loadWeights(userId).catch(() => [])).map((m) => m.measured_on)) : new Set();
   const now = Date.now() + 5000;
   const t = new Date();
   const today = new Date(t.getFullYear(), t.getMonth(), t.getDate());
@@ -124,6 +127,11 @@ export async function buildReminders(userId, settings, plan) {
         });
       }
     }
+    // Peso: tocar el aviso abre la app para anotarlo.
+    if (occursOn(settings.weight, date) && !weighed.has(day)) {
+      const when = at(date, settings.weight.time);
+      if (when > now) items.push({ at: when, ref: '', ruta: '#/peso?anotar=1', hecho: '', title: 'Hora de pesarte', body: 'Tocá acá para anotar tu peso en HAT.', refKey: `peso|${day}` });
+    }
     const custom = customFor(settings, date);
     if (custom.length) {
       const logs = (await kvGet(`avisos_log_${userId}_${day}`)) || {};
@@ -135,7 +143,7 @@ export async function buildReminders(userId, settings, plan) {
       }
     }
   }
-  return items.map((it) => ({ ...it, id: idOf(it.ref) }));
+  return items.map(({ refKey, ...it }) => ({ ...it, id: idOf(it.ref || refKey) }));
 }
 
 // ---------- Sincronizar con Android ----------
@@ -201,6 +209,7 @@ export async function initReminders(user) {
   started = true;
   document.addEventListener('hat:resume', async () => { await processReminderDone(user.id); scheduleSync(user.id); });
   window.addEventListener('hat:comidas-cambio', () => scheduleSync(user.id));
+  window.addEventListener('hat:avisos-cambio', () => scheduleSync(user.id));
   // Si tocás "Hecho" en una notificación con la app abierta, se anota enseguida.
   setInterval(() => { if (document.visibilityState === 'visible') processReminderDone(user.id); }, 20000);
 }

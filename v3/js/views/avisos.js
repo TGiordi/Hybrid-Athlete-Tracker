@@ -4,6 +4,7 @@ import { DAY_SHORT, DAY_NAMES } from '../data.js';
 import { loadMealPlan } from '../meals.js';
 import { loadReminderSettings, saveReminderSettings, newReminderId, syncReminders } from '../reminders.js';
 import { isNative, ensureNotifyPermission, setNativeReminders } from '../native.js';
+import { freqText } from '../weight.js';
 import { openSheet } from './status.js';
 
 const ICO = {
@@ -81,6 +82,10 @@ export async function renderAvisos(root, { user }) {
           <label class="field">Hora del aviso<input class="input" id="prep-time" type="time" value="${esc(settings.prep.time)}"></label>
           <p class="muted small">Desde la notificación marcás la comida como comida o lo preparado como listo, sin abrir la app.</p>`
           : '<p class="muted">Cuando cargues tu plan en Comidas, acá podés activar los avisos de cada comida.</p>'}
+      </section>
+      <section class="section card pad">
+        <div class="row-between"><h2 class="h2">Peso</h2><a class="link-btn" href="#/peso">${settings.weight.on ? 'Cambiar' : 'Activar'}</a></div>
+        <p class="muted small">${settings.weight.on ? `${esc(freqText(settings.weight))}. Tocá el aviso para anotarlo.` : 'No estás registrando tu peso.'}</p>
       </section>
       <section class="section card pad">
         <h2 class="h2">Recordatorios</h2>

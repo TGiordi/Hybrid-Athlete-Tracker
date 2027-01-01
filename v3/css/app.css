@@ -725,3 +725,14 @@ input[type='date'].input, input[type='datetime-local'].input { width: 100%; font
 .switch[aria-checked='true'] { background: var(--primary); }
 .switch[aria-checked='true'] span { transform: translateX(20px); background: var(--on-primary); }
 .rem-today { margin-top: 14px; }
+
+/* Peso */
+.weight-card { display: flex; align-items: center; gap: 12px; color: var(--ink); text-decoration: none; }
+.weight-card .grow { display: flex; flex-direction: column; }
+.weight-card strong { font-size: 20px; font-variant-numeric: tabular-nums; }
+.w-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 0; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--ink); font: inherit; text-align: left; }
+.w-row .grow { display: flex; flex-direction: column; }
+.w-diff { font-variant-numeric: tabular-nums; color: var(--muted); font-weight: 600; }
+.w-chart { margin-top: 10px; overflow-x: auto; }
+.missed { border-color: var(--primary); }
+.big-input { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }

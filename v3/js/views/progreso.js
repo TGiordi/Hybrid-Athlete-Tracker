@@ -10,6 +10,8 @@ import { periodRange, loadPeriod, byExercise, bestOf, weeklyVolume, weeklyKm, su
 import { selectButton, pickOption } from './picker.js';
 import { buildReport } from '../report.js';
 import { openSheet } from './status.js';
+import { loadWeights, weightSummary } from '../weight.js';
+import { loadReminderSettings } from '../reminders.js';
 
 const TABS = [['semana', 'Semana'], ['mes', 'Mes'], ['3m', '3 meses'], ['todo', 'Todo'], ['custom', 'Elegir']];
 const pad = (n) => String(n).padStart(2, '0');
@@ -41,6 +43,22 @@ export async function renderProgreso(root, { user }) {
     }
   }
 
+  // Tarjeta del peso: el último valor y cuánto cambió en 30 días.
+  async function fillWeight() {
+    try {
+      const [list, st] = await Promise.all([loadWeights(user.id), loadReminderSettings(user.id)]);
+      const card = root.querySelector('#weight-card');
+      if (!card) return;
+      const sum = weightSummary(list);
+      if (!sum && !st.weight.on) return;
+      const f = (n) => (Math.round(n * 10) / 10).toLocaleString('es-AR', { minimumFractionDigits: 1 });
+      root.querySelector('#weight-val').textContent = sum ? `${f(sum.last.kg)} kg` : '';
+      root.querySelector('#weight-meta').textContent = sum
+        ? (sum.diff30 != null ? `${sum.diff30 > 0 ? '+' : sum.diff30 < 0 ? '−' : ''}${f(Math.abs(sum.diff30))} kg en 30 días` : 'Tocá para ver la evolución')
+        : 'Todavía no anotaste tu peso';
+    } catch { /* sin datos */ }
+  }
+
   function drawShell() {
     const range = periodRange(prefs.tab, withFirst());
     const clamp = (v) => (first && v < first ? first : v > today ? today : v);
@@ -58,6 +76,7 @@ export async function renderProgreso(root, { user }) {
         ${prefs.saved.length ? `<div class="chips-wrap">${prefs.saved.map((p, i) => `<button type="button" class="chip" data-saved="${i}">${esc(p.name)}</button>`).join('')}</div>` : ''}
         <p class="muted small">Del ${longDate(range.from)} al ${longDate(range.to)}</p>
       </section>
+      <a class="section card pad weight-card" href="#/peso" id="weight-card"><span class="grow"><span class="ex-name">Peso</span><span class="ex-meta" id="weight-meta">Registrá tu peso y mirá cómo cambia</span></span><strong id="weight-val"></strong></a>
       <div class="prog-body"></div>`;
     root.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', async () => { prefs.tab = b.dataset.tab; await kvSet(prefsKey, prefs); drawShell(); load(); }));
     const onDate = async () => {
@@ -87,6 +106,7 @@ export async function renderProgreso(root, { user }) {
       await kvSet(prefsKey, prefs);
       drawShell(); load();
     }));
+    fillWeight();
   }
 
   function drawBody() {

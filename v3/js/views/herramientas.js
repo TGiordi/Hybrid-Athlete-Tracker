@@ -59,6 +59,7 @@ export async function renderHerramientas(root, { user }) {
       <h2 class="h2">Comidas y avisos</h2>
       <ul class="list card">
         ${row({ title: 'Avisos', hint: 'Hora de cada comida, lo que hay que dejar listo y tus recordatorios', href: '#/avisos' })}
+        ${row({ title: 'Peso', hint: 'Anotá tu peso, mirá el gráfico y elegí cada cuánto te pesás', href: '#/peso' })}
         ${row({ title: 'Plan de comidas', hint: 'Momentos del día, opciones, semanas y consejos', href: '#/plan-comidas' })}
         ${row({ title: 'Ocultar la sección Comidas', hint: 'Si no la usás, sale de la barra', action: 'meals-toggle' })}
       </ul>

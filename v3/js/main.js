@@ -15,6 +15,7 @@ import { renderComidas } from './views/comidas.js';
 import { renderPlanComidas } from './views/plancomidas.js';
 import { renderCompras } from './views/compras.js';
 import { renderAvisos } from './views/avisos.js';
+import { renderPeso } from './views/peso.js';
 import { loadMealPlan, applyMealsTab } from './meals.js';
 import { offerOpenInApp, handleLink, takePendingRoute } from './applink.js';
 import { initReminders } from './reminders.js';
@@ -41,6 +42,7 @@ const ROUTES = {
   'plan-comidas': renderPlanComidas,
   compras: renderCompras,
   avisos: renderAvisos,
+  peso: renderPeso,
   sesion: renderSesion,
   fin: renderFin,
   rutina: renderRutina,
@@ -53,7 +55,7 @@ const ROUTES = {
   cronometro: renderCronometro
 };
 // Pestaña de la barra que queda marcada en cada ruta.
-const TAB_OF = { 'plan-comidas': 'comidas', compras: 'comidas', avisos: 'herramientas', cronometro: 'herramientas', sesion: 'hoy', fin: 'hoy', rutina: 'hoy', recorrido: 'actividad', historial: 'actividad' };
+const TAB_OF = { 'plan-comidas': 'comidas', compras: 'comidas', avisos: 'herramientas', peso: 'progreso', cronometro: 'herramientas', sesion: 'hoy', fin: 'hoy', rutina: 'hoy', recorrido: 'actividad', historial: 'actividad' };
 
 let currentUser = null;
 let cleanup = null;   // lo que deja la pantalla anterior (intervalos, etc.)

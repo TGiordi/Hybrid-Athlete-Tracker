@@ -10,6 +10,7 @@ import {
 import { getActiveSession, replacePlan, localDate } from '../session.js';
 import { openSheet } from './status.js';
 import { loadMealPlan, dayMeals, loadMealLogs } from '../meals.js';
+import { loadWeights, weightSummary } from '../weight.js';
 
 const MAX_MSGS = 30;
 
@@ -218,6 +219,10 @@ export async function contextText(userId, { meals = true } = {}) {
     const list = r.byDay[today] || [];
     if (list.length) parts.push(`Rutina de hoy (${DAY_NAMES[dayIndex()]}): ${list.map((e) => `${e.name} ${e.sets}x${e.type === 'tiempo' ? `${e.targetSec}s` : e.scheme}`).join('; ')}.`);
   } catch { /* sin rutina */ }
+  try {
+    const w = weightSummary(await loadWeights(userId));
+    if (w) parts.push(`Peso: ${w.last.kg} kg (medido el ${w.last.measured_on})${w.diff30 != null ? `, cambió ${w.diff30 > 0 ? '+' : ''}${w.diff30} kg en 30 días` : ''}.`);
+  } catch { /* sin registro de peso */ }
   if (meals) {
     try {
       const plan = await loadMealPlan(userId);
