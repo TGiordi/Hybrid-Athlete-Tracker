@@ -22,6 +22,7 @@ const perms = [
   '<uses-permission android:name="android.permission.USE_EXACT_ALARM" />',
   '<uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />',
   '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />',
+  '<uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />',
 ];
 const missing = perms.filter((p) => !manifest.includes(p.match(/name="([^"]+)"/)[1] + '"'));
 manifest = manifest.replace(/(\s*)<application/, (m, ws) => `${ws}${missing.join(ws)}${ws}<application`);
@@ -40,7 +41,7 @@ writeFileSync(join(drawable, 'ic_stat_hat.xml'), `<?xml version="1.0" encoding="
 
 // 1b. Alarma nativa de HAT (fin de descanso con el celular bloqueado)
 const javaDir = join(app, 'src', 'main', 'java', 'io', 'github', 'tgiordi', 'hat');
-for (const f of ['HatAlarmPlugin.java', 'HatAlarmReceiver.java', 'HatReminderReceiver.java']) copyFileSync(join(here, 'native', f), join(javaDir, f));
+for (const f of ['HatAlarmPlugin.java', 'HatAlarmReceiver.java', 'HatReminderReceiver.java', 'HatTrackService.java', 'HatTrackPlugin.java']) copyFileSync(join(here, 'native', f), join(javaDir, f));
 const mainPath = join(javaDir, 'MainActivity.java');
 let mainJava = readFileSync(mainPath, 'utf8');
 if (!mainJava.includes('HatAlarmPlugin')) {
@@ -48,9 +49,18 @@ if (!mainJava.includes('HatAlarmPlugin')) {
   mainJava = mainJava.replace('super.onCreate(savedInstanceState);', 'registerPlugin(HatAlarmPlugin.class);\n        super.onCreate(savedInstanceState);');
   writeFileSync(mainPath, mainJava);
 }
+if (!mainJava.includes('HatTrackPlugin')) {
+  mainJava = mainJava.replace('registerPlugin(HatAlarmPlugin.class);', 'registerPlugin(HatAlarmPlugin.class);\n        registerPlugin(HatTrackPlugin.class);');
+  writeFileSync(mainPath, mainJava);
+}
 manifest = readFileSync(manifestPath, 'utf8');
 if (!manifest.includes('HatAlarmReceiver')) {
   manifest = manifest.replace('</application>', '    <receiver android:name=".HatAlarmReceiver" android:exported="false" />\n    </application>');
+  writeFileSync(manifestPath, manifest);
+}
+// Grabación del recorrido: servicio propio en primer plano que guarda los puntos aunque la app se cierre.
+if (!manifest.includes('HatTrackService')) {
+  manifest = manifest.replace('</application>', '    <service android:name=".HatTrackService" android:exported="false" android:foregroundServiceType="location" />\n    </application>');
   writeFileSync(manifestPath, manifest);
 }
 // Avisos del día: se reprograman solos al reiniciar el celular o al actualizar la app.
