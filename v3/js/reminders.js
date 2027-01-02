@@ -12,7 +12,7 @@ import { isNative, setNativeReminders, takeReminderDone, ensureNotifyPermission 
 import { normalizeWeightSettings, occursOn, loadWeights } from './weight.js';
 
 const DAYS_AHEAD = 10;
-export const DEFAULT_SETTINGS = { meals: { on: true, before: 0 }, prep: { on: true, time: '21:00' }, custom: [] };
+export const DEFAULT_SETTINGS = { meals: { on: true, before: 0 }, prep: { on: true, time: '21:00' }, buy: { on: true, time: '18:00' }, tasks: { on: true, time: '10:00' }, custom: [] };
 export const newReminderId = () => `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 
 function normalize(s) {
@@ -20,6 +20,8 @@ function normalize(s) {
   return {
     meals: { on: v.meals?.on !== false, before: [0, 15, 30, 60].includes(Number(v.meals?.before)) ? Number(v.meals.before) : 0 },
     prep: { on: v.prep?.on !== false, time: /^\d{2}:\d{2}$/.test(v.prep?.time || '') ? v.prep.time : '21:00' },
+    buy: { on: v.buy?.on !== false, time: /^\d{2}:\d{2}$/.test(v.buy?.time || '') ? v.buy.time : '18:00' },
+    tasks: { on: v.tasks?.on !== false, time: /^\d{2}:\d{2}$/.test(v.tasks?.time || '') ? v.tasks.time : '10:00' },
     custom: (Array.isArray(v.custom) ? v.custom : []).filter((c) => c && c.id && c.title).map((c) => ({
       id: String(c.id), title: String(c.title).slice(0, 60), note: String(c.note || '').slice(0, 120),
       time: /^\d{2}:\d{2}$/.test(c.time || '') ? c.time : '09:00',
@@ -116,14 +118,22 @@ export async function buildReminders(userId, settings, plan) {
         });
       }
     }
-    if (usePlan && settings.prep.on) {
+    // Tres avisos que se configuran aparte: lo que se prepara la noche anterior, lo que se compra
+    // el día anterior y las tareas fijas del plan para ese día.
+    if (usePlan && (settings.prep.on || settings.buy.on || settings.tasks.on)) {
       const done = await getPrepDone(userId, date);
-      const list = prepFor(plan, date).filter((p) => !done[p.key]);
-      const when = at(date, settings.prep.time);
-      if (list.length && when > now) {
+      const all = prepFor(plan, date, await localMealLogs(userId, addDays(date, 1))).filter((p) => !done[p.key]);
+      const groups = [
+        [settings.prep, all.filter((p) => p.dishId && p.when !== 'dia'), 'Para dejar listo para mañana', 'Listo'],
+        [settings.buy, all.filter((p) => p.dishId && p.when === 'dia'), 'Para comprar para mañana', 'Comprado'],
+        [settings.tasks, all.filter((p) => !p.dishId), 'Tareas del plan para hoy', 'Hecho'],
+      ];
+      for (const [cfg, list, title, hecho] of groups) {
+        const when = at(date, cfg.time);
+        if (!cfg.on || !list.length || when <= now) continue;
         items.push({
-          at: when, ref: `prep|${day}|${list.map((p) => p.key).join(',')}`, ruta: '#/comidas', hecho: 'Listo',
-          title: 'Para dejar listo', body: list.map((p) => (p.dishId ? `${p.title}${p.text ? `: ${p.text}` : ''}` : p.title)).join('. '),
+          at: when, ref: `prep|${day}|${list.map((p) => p.key).join(',')}`, ruta: '#/comidas', hecho,
+          title, body: list.map((p) => (p.dishId ? `${p.title}${p.text ? `: ${p.text}` : ''}` : p.title)).join('. '),
         });
       }
     }

@@ -29,7 +29,7 @@ export async function renderHerramientas(root, { user }) {
   const native = Boolean(window.Capacitor?.isNativePlatform?.());
 
   root.innerHTML = `
-    <div class="view-header"><h1 class="h1">Herramientas</h1></div>
+    <header class="view-header"><button type="button" class="icon-btn" id="tools-back" aria-label="Volver"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg></button><h1 class="h1 grow">Herramientas</h1></header>
 
     <section class="ai-credits section" aria-labelledby="ai-title">
       <div class="bubble"><strong id="ai-count">…</strong><span>créditos</span></div>
@@ -124,6 +124,7 @@ export async function renderHerramientas(root, { user }) {
         <p class="thanks">Gracias a Everkinetic y a todas las personas que comparten su trabajo de forma libre. Por ellas cada ejercicio de HAT tiene su guía ilustrada.</p>
       </div>
     </section>`;
+  root.querySelector('#tools-back').addEventListener('click', () => { let tab = 'hoy'; try { tab = sessionStorage.getItem('hat_tab') || 'hoy'; } catch { /* sin almacenamiento */ } location.hash = `#/${tab}`; });
 
   root.querySelectorAll('[data-theme-value]').forEach((btn) => btn.addEventListener('click', () => {
     setThemeSetting(btn.dataset.themeValue);

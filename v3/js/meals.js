@@ -188,17 +188,16 @@ export function dayMeals(plan, date, logs = {}) {
   });
 }
 
-// Qué hay que dejar listo en esa fecha: lo de mañana que se prepara antes y las tareas fijas del día.
-export function prepFor(plan, date) {
+// Qué hay que dejar listo en esa fecha: lo de mañana que se prepara antes (o se compra) y las tareas fijas del día.
+// tomorrowLogs: lo anotado para mañana, así si se cambió la comida de mañana se avisa la que va.
+export function prepFor(plan, date, tomorrowLogs = {}) {
   const out = [];
   const tomorrow = addDays(date, 1);
-  for (const slot of plan.slots) {
-    const e = entryOf(plan, tomorrow, slot.id);
-    const dish = e?.dish && !e.leftover ? dishById(plan, e.dish) : null;
-    if (dish?.prep) out.push({ key: `d-${slot.id}-${dish.id}`, title: dish.name, text: dish.prep.text, when: dish.prep.when, slot: slot.name, dishId: dish.id });
+  for (const m of dayMeals(plan, tomorrow, tomorrowLogs)) {
+    if (m.dish?.prep && !m.leftover) out.push({ key: `d-${m.slot.id}-${m.dish.id}`, title: m.dish.name, text: m.dish.prep.text, when: m.dish.prep.when, slot: m.slot.name, dishId: m.dish.id });
   }
   const day = DAY_KEYS[dayIndex(date)];
-  plan.tasks.forEach((t, i) => { if (t.day === day) out.push({ key: `t-${i}`, title: t.text, text: '', when: '' }); });
+  plan.tasks.forEach((t, i) => { if (t.day === day) out.push({ key: `t-${i}`, title: t.text, text: '', when: 'tarea' }); });
   return out;
 }
 

@@ -2,11 +2,12 @@
 import { esc, toast } from '../ui.js';
 import {
   KINDS, ASK_AFTER_MS, getOpenActivity, pauseActivity, resumeActivity, finishActivity, discardActivity,
-  setActivityMeta, elapsedMs, measure, trackSvg, loadRoutes, fmtKm, fmtKmh, fmtPace, fmtHms,
+  setActivityMeta, elapsedMs, measure, loadRoutes, fmtKm, fmtKmh, fmtPace, fmtHms,
 } from '../activity.js';
+import { routeMap } from '../map.js';
 import { formatClock } from '../timer.js';
 import { openSheet } from './status.js';
-import { onGps, gpsStatus, syncTracking, stopTracking, openLocationSettings } from '../gps.js';
+import { onGps, gpsStatus, syncTracking, stopTracking, openLocationSettings, trackPoints, finalPoints, clearTrack, batteryRestricted, askBattery } from '../gps.js';
 import { isNative } from '../native.js';
 
 const BACK = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg>';
@@ -28,7 +29,7 @@ export async function renderRecorrido(root, { user }) {
       </div>
       <span class="gps-pill" id="gps"><span class="dot"></span>GPS</span>
     </header>
-    <section class="section track-box" id="track" aria-label="Dibujo del recorrido"></section>
+    <section class="section track-box" aria-label="Mapa del recorrido"><div class="track-map" id="map"></div><p class="track-msg" id="track-msg"></p></section>
     <section class="section center">
       <span class="muted small">Tiempo</span>
       <div class="big-clock" id="clock">0:00</div>
@@ -39,6 +40,15 @@ export async function renderRecorrido(root, { user }) {
     <p class="muted small section">${native
       ? 'Podés apagar la pantalla, guardar el celular o usar otras apps: HAT sigue midiendo y lo vas a ver en la notificación.'
       : 'En el navegador la pantalla queda encendida mientras grabás: si la bloqueás, deja de medir. Con la app de Android (Herramientas › Descargar la app) podés apagarla.'}</p>
+    <div class="section card pad warn-card" id="battery" hidden>
+      <p><strong>Para que no se corte la grabación</strong></p>
+      <p class="muted small">Android puede frenar HAT para ahorrar batería y el recorrido queda a medias. Dejá que HAT funcione sin restricciones de batería.</p>
+      <button type="button" class="btn btn-primary btn-block" id="battery-btn">Permitir</button>
+    </div>
+    <div class="section" id="gps-off" hidden>
+      <p class="muted small">La ubicación del celular está apagada: prendela para que HAT pueda medir.</p>
+      <button type="button" class="btn btn-outline btn-block" id="gps-btn">Prender la ubicación</button>
+    </div>
     <div class="section" id="perm" hidden>
       <p class="muted small" id="perm-web">Para darle permiso, tocá el candado al lado de la dirección y activá la ubicación. Si no lo vas a grabar, descartalo.</p>
       <button type="button" class="btn btn-outline btn-block" id="settings">Abrir los permisos de ubicación</button>
@@ -53,22 +63,33 @@ export async function renderRecorrido(root, { user }) {
   const $ = (s) => root.querySelector(s);
   function drawKind() { root.querySelectorAll('[data-kind]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.kind === act.kind))); }
 
+  let map = null;
+  let mapPts = -1;
+  routeMap($('#map'), trackPoints(act), { interactive: false, follow: true }).then((m) => { map = m; draw(); }).catch(() => {});
+
   function draw() {
     const ms = elapsedMs(act);
     $('#clock').textContent = formatClock(ms, 'floor');
-    const { distanceM, movingSec } = measure(act.points);
+    const pts = trackPoints(act);
+    const { distanceM, movingSec } = measure(pts);
     const t = movingSec || ms / 1000;
     const speed = distanceM > 50 && t > 0 ? (distanceM / 1000) / (t / 3600) : 0;
     const rate = act.kind === 'bici' ? fmtKmh(speed) : fmtPace(distanceM > 50 ? t / (distanceM / 1000) : 0);
     $('#metrics').innerHTML = [[fmtKm(distanceM), 'distancia'], [rate, act.kind === 'bici' ? 'velocidad media' : 'ritmo medio'], [fmtHms(movingSec), 'en movimiento']]
       .map(([v, l]) => `<div><strong>${v}</strong><span>${l}</span></div>`).join('');
-    $('#track').innerHTML = trackSvg(act.points) || `<p class="muted center">${gps === 'sin-permiso' ? 'HAT no tiene permiso para usar la ubicación. Sin eso no puede medir el recorrido.' : (act.pausedAt ? 'En pausa.' : 'Esperando la señal del GPS…')}</p>`;
+    if (map && pts.length !== mapPts) { map.update(pts); mapPts = pts.length; }
+    const msg = gps === 'sin-permiso' ? 'HAT no tiene permiso para usar la ubicación. Sin eso no puede medir el recorrido.'
+      : act.pausedAt ? 'En pausa.' : pts.length < 2 ? 'Esperando la señal del GPS…' : '';
+    $('#track-msg').textContent = msg;
+    $('#track-msg').hidden = !msg;
     $('#perm').hidden = gps !== 'sin-permiso';
+    $('#gps-off').hidden = gps !== 'apagado';
+    $('#battery').hidden = !native || !batteryRestricted();
     $('#settings').hidden = !native;
     $('#perm-web').hidden = native;
     const pill = $('#gps');
     pill.className = `gps-pill ${gps}`;
-    pill.lastChild.textContent = { buscando: 'Buscando GPS', ok: 'GPS', debil: 'GPS débil', 'sin-permiso': 'Sin GPS' }[gps];
+    pill.lastChild.textContent = { buscando: 'Buscando GPS', ok: 'GPS', debil: 'GPS débil', apagado: 'GPS apagado', 'sin-permiso': 'Sin GPS' }[gps];
     $('#pause').textContent = act.pausedAt ? 'Seguir' : 'Pausar';
     if (ms > ASK_AFTER_MS && Date.now() - askedAt > ASK_AFTER_MS / 2) askContinue();
   }
@@ -97,7 +118,7 @@ export async function renderRecorrido(root, { user }) {
   }
 
   function openFinish() {
-    const { distanceM } = measure(act.points);
+    const { distanceM } = measure(trackPoints(act));
     const sheet = openSheet(`
       <h2 id="fin-title">Terminar recorrido</h2>
       <p class="center">${fmtKm(distanceM)} en ${fmtHms(elapsedMs(act) / 1000)}</p>
@@ -110,12 +131,14 @@ export async function renderRecorrido(root, { user }) {
       const a = e.target.closest('[data-a]')?.dataset.a;
       if (!a) return;
       if (a === 'back') { sheet.close(); return; }
-      if (a === 'discard') { await stopTracking(); await discardActivity(); sheet.close(); toast('Recorrido descartado.'); location.hash = '#/actividad'; return; }
+      if (a === 'discard') { await stopTracking(); await discardActivity(); await clearTrack(); sheet.close(); toast('Recorrido descartado.'); location.hash = '#/actividad'; return; }
       await stopTracking();
-      const row = await finishActivity({ title: sheet.el.querySelector('#f-title').value.trim(), note: sheet.el.querySelector('#f-note').value.trim() });
+      const points = await finalPoints(act);
+      const row = await finishActivity({ title: sheet.el.querySelector('#f-title').value.trim(), note: sheet.el.querySelector('#f-note').value.trim(), points });
+      await clearTrack();
       sheet.close();
       toast(`Recorrido guardado: ${fmtKm(row.distance_m)}.`);
-      location.hash = '#/actividad';
+      location.hash = `#/salida?id=${encodeURIComponent(row.client_id)}`;
     });
   }
 
@@ -127,7 +150,9 @@ export async function renderRecorrido(root, { user }) {
   }));
   $('#pause').addEventListener('click', async () => { act = act.pausedAt ? await resumeActivity() : await pauseActivity(); await syncTracking(); draw(); });
   $('#settings').addEventListener('click', openLocationSettings);
-  $('#discard-now').addEventListener('click', async () => { await stopTracking(); await discardActivity(); toast('Recorrido descartado.'); location.hash = '#/actividad'; });
+  $('#discard-now').addEventListener('click', async () => { await stopTracking(); await discardActivity(); await clearTrack(); toast('Recorrido descartado.'); location.hash = '#/actividad'; });
+  $('#gps-btn').addEventListener('click', openLocationSettings);
+  $('#battery-btn').addEventListener('click', async () => { await askBattery(); draw(); });
   $('#finish').addEventListener('click', openFinish);
 
   drawKind();
@@ -142,6 +167,7 @@ export async function renderRecorrido(root, { user }) {
   return () => {
     clearInterval(tick);
     offGps();
+    if (map) map.destroy();
     document.removeEventListener('visibilitychange', onVisible);
     if (wakeLock) wakeLock.release().catch(() => {});
     document.body.classList.remove('focus-mode', 'no-rest');

@@ -1,6 +1,6 @@
 // Coach con IA: chat, cambios en la rutina (solo hoy o guardados) y rutina nueva.
 import { supabase } from '../config.js';
-import { esc, toast } from '../ui.js';
+import { esc, toast, TOOLS_BTN } from '../ui.js';
 import { kvGet, kvSet } from '../store.js';
 import {
   DAY_KEYS, DAY_NAMES, dayIndex, loadRoutine, applyChanges, describeChange, saveRoutineDay,
@@ -247,6 +247,7 @@ export async function renderCoach(root, { user }) {
       <header class="view-header">
         <h1 class="h1 grow">Coach</h1>
         <span class="credit-pill" title="Se recarga 1 por hora, hasta 10">${left === null ? '' : left === '∞' ? 'Créditos ilimitados' : `${left} ${left === 1 ? 'crédito' : 'créditos'}`}</span>
+        ${TOOLS_BTN}
       </header>
       <div class="coach-tools">
         <button type="button" class="tool" id="adjust"><strong>Cambiar la rutina</strong><span>Máquina ocupada, molestia, poco tiempo…</span></button>

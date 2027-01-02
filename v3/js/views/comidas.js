@@ -1,9 +1,9 @@
 // Comidas: qué toca en cada momento del día, cómo se prepara y qué dejar listo de antes.
-import { esc, toast } from '../ui.js';
+import { esc, toast, TOOLS_BTN } from '../ui.js';
 import { DAY_KEYS, DAY_NAMES, DAY_SHORT, MONTHS, dayIndex } from '../data.js';
 import {
   loadMealPlan, dayMeals, prepFor, weekIndexFor, dishById, loadMealLogs, saveMealLog,
-  getPrepDone, setPrepDone, formatIngredient, PREP_WHEN, mondayOf, saveMealPlan, setMealsDisabled,
+  getPrepDone, setPrepDone, formatIngredient, PREP_WHEN, mondayOf, saveMealPlan, setMealsDisabled, localMealLogs, addDays,
 } from '../meals.js';
 import { openSheet } from './status.js';
 import { pickOption } from './picker.js';
@@ -51,7 +51,7 @@ export async function renderComidas(root, { user }) {
 
   function drawWelcome() {
     root.innerHTML = `
-      <header class="view-header"><h1 class="h1">Comidas</h1></header>
+      <header class="view-header"><h1 class="h1 grow">Comidas</h1>${TOOLS_BTN}</header>
       <section class="section card pad meals-intro">
         <h2 class="h2">Todo lo que comés, en un solo lugar</h2>
         <p>Qué te toca en cada momento del día, qué lleva cada comida y cómo se hace, y qué tenés que dejar listo de antes.</p>
@@ -71,14 +71,15 @@ export async function renderComidas(root, { user }) {
     const date = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + selectedDay);
     const isToday = sameDay(date, today);
     const isPast = date < new Date(today.getFullYear(), today.getMonth(), today.getDate());
-    const [logs, prepDone, remSettings, remLogs] = await Promise.all([
+    const [logs, prepDone, remSettings, remLogs, tomorrowLogs] = await Promise.all([
       loadMealLogs(user.id, date), getPrepDone(user.id, date),
       loadReminderSettings(user.id).catch(() => null), reminderLogs(user.id, date).catch(() => ({})),
+      localMealLogs(user.id, addDays(date, 1)).catch(() => ({})),
     ]);
     const rems = remSettings ? customFor(remSettings, date) : [];
     if (!alive) return;
     const meals = dayMeals(plan, date, logs);
-    const prep = prepFor(plan, date);
+    const prep = prepFor(plan, date, tomorrowLogs);
     const weekName = plan.weeks.length > 1 ? plan.weeks[weekIndexFor(plan, date)].name : '';
     const canTick = isToday || isPast;
     const doneCount = meals.filter((m) => m.done).length;
@@ -125,7 +126,7 @@ export async function renderComidas(root, { user }) {
 
     const label = `${isToday ? 'Hoy, ' : ''}${DAY_NAMES[selectedDay].toLowerCase()} ${date.getDate()} de ${MONTHS[date.getMonth()]}`;
     root.innerHTML = `
-      <header class="view-header"><h1 class="h1 grow">Comidas</h1><a class="icon-btn" href="#/avisos" aria-label="Avisos">${ICO.bell}</a></header>
+      <header class="view-header"><h1 class="h1 grow">Comidas</h1><a class="icon-btn round" href="#/avisos" aria-label="Avisos">${ICO.bell}</a>${TOOLS_BTN}</header>
       <div class="two meals-actions">
         <a class="btn btn-outline" href="#/compras">${ICO.cart}Compras</a>
         <a class="btn btn-outline" href="#/plan-comidas">${ICO.edit}Editar plan</a>

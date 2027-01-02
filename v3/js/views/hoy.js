@@ -1,12 +1,11 @@
 // Hoy: días de la semana, entrada en calor, ejercicios (con orden propio) y empezar sesión.
-import { esc, toast } from '../ui.js';
-import { resolved, toggleTheme } from '../theme.js';
+import { esc, toast, TOOLS_BTN } from '../ui.js';
 import {
   DAY_KEYS, DAY_NAMES, DAY_SHORT, MONTHS, dayIndex, loadRoutine, getDayOrder, setDayOrder, applyOrder,
   getWarmupDone, setWarmupDone, fmtRest, groupMembers, getTempChanges, setTempChanges, applyChanges, describeChange,
 } from '../data.js';
 import { loadActivities, loadRoutes } from '../activity.js';
-import { openManual, editActivity, activityRow } from './actividad.js';
+import { openManual, activityRow } from './actividad.js';
 import { openAdjust } from './coach.js';
 import { getActiveSession, startSession, localDate } from '../session.js';
 import { openSheet } from './status.js';
@@ -18,8 +17,6 @@ const warmName = (label) => String(label).split(/,\s|\s[×x]\s?\d|\s\d+\s?[×x]\
 
 const ICO = {
   timer: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13.5" r="7.5"></circle><path d="M12 13.5V9.5M10 2.5h4M18.5 6l1.5-1.5"></path></svg>',
-  moon: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"></path></svg>',
-  sun: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2.5v2M12 19.5v2M4.6 4.6L6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4L6 18M18 6l1.4-1.4"></path></svg>',
   up: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"></path></svg>',
   down: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>',
   help: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M9.6 9.3a2.5 2.5 0 1 1 3.4 2.3c-.7.3-1 .8-1 1.5v.4M12 16.8v.2"></path></svg>',
@@ -72,7 +69,6 @@ export async function renderHoy(root, { user }) {
     const dayActs = acts.filter((a) => localDate(new Date(a.started_at).getTime()) === localDate(date.getTime()));
     const warmDone = (await getWarmupDone(user.id, localDate(date.getTime()), dayKey)) || [];
     const title = info.title || (list.length ? `Rutina del ${DAY_NAMES[selectedDay].toLowerCase()}` : 'Día libre');
-    const dark = resolved() === 'oscuro';
 
     const days = DAY_KEYS.map((k, i) => {
       const d = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i);
@@ -120,7 +116,7 @@ export async function renderHoy(root, { user }) {
         <span class="brand-name">HAT</span>
         <div class="header-actions">
           <a class="link-btn" href="#/cronometro">${ICO.timer}Cronómetro</a>
-          <button type="button" class="icon-btn round" id="theme" aria-label="${dark ? 'Pasar a modo claro' : 'Pasar a modo oscuro'}">${dark ? ICO.sun : ICO.moon}</button>
+          ${TOOLS_BTN}
         </div>
       </header>
       ${activeCard}
@@ -165,7 +161,6 @@ export async function renderHoy(root, { user }) {
           : '<p class="muted small">Partidos, fútbol, bici, trote o cualquier otra actividad de este día.</p>'}
       </section>`;
 
-    root.querySelector('#theme').addEventListener('click', () => { toggleTheme(); draw(); });
     root.querySelectorAll('[data-day]').forEach((b) => b.addEventListener('click', () => { selectedDay = Number(b.dataset.day); ordering = false; draw(); }));
     root.querySelectorAll('[data-warm]').forEach((b) => b.addEventListener('click', async () => {
       const i = Number(b.dataset.warm);
@@ -191,12 +186,6 @@ export async function renderHoy(root, { user }) {
     root.querySelectorAll('[data-guide]').forEach((b) => b.addEventListener('click', () => openGuide(list[Number(b.dataset.guide)], { userId: user.id })));
     root.querySelector('#start')?.addEventListener('click', () => openStart({ user, dayKey, title, list, changes: temp }));
     root.querySelector('#undo-temp')?.addEventListener('click', async () => { await setTempChanges(user.id, localDate(date.getTime()), dayKey, []); toast('Volviste a la rutina de siempre.'); draw(); });
-    root.querySelectorAll('[data-actedit]').forEach((b) => b.addEventListener('click', async () => {
-      const a = acts.find((x) => x.client_id === b.dataset.actedit);
-      if (!a) return;
-      const routes = await loadRoutes(user.id);
-      editActivity(user, routes, a, () => draw(), (gone) => { acts.splice(acts.indexOf(gone), 1); draw(); });
-    }));
     root.querySelector('#add-other').addEventListener('click', async () => {
       const routes = await loadRoutes(user.id);
       openManual(user, routes, (row) => { acts.unshift(row); draw(); }, date);

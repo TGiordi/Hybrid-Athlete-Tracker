@@ -1,7 +1,7 @@
 // Progreso: período, resumen, evolución por ejercicio, volumen semanal, recorridos,
 // historial de sesiones y reporte PDF.
 import { supabase } from '../config.js';
-import { esc, toast } from '../ui.js';
+import { esc, toast, TOOLS_BTN } from '../ui.js';
 import { kvGet, kvSet } from '../store.js';
 import { enqueue } from '../sync.js';
 import { fmtDuration, fmtKg, setsSummary, describeChange } from '../data.js';
@@ -64,7 +64,7 @@ export async function renderProgreso(root, { user }) {
     const clamp = (v) => (first && v < first ? first : v > today ? today : v);
     root.innerHTML = `
       <section>
-        <h1 class="h1">Progreso</h1>
+        <header class="view-header"><h1 class="h1 grow">Progreso</h1>${TOOLS_BTN}</header>
         <div class="segmented scroll" role="tablist" aria-label="Período">
           ${TABS.map(([k, l]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${k === prefs.tab}">${l}</button>`).join('')}
         </div>

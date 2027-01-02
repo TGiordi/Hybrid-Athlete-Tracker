@@ -45,6 +45,8 @@
   --glow-fade: rgba(243, 238, 227, 0);
   --shine-base: #1F3A5F;
   --shine-light: #9CBBE2;
+  --route: #1F3A5F;            /* camino en el mapa */
+  --map-casing: #FFFFFF;
 }
 
 :root[data-theme='oscuro'] {
@@ -72,6 +74,8 @@
   --glow-fade: rgba(17, 21, 27, 0);
   --shine-base: #86A9D6;
   --shine-light: #F3EEE3;
+  --route: #E08C52;
+  --map-casing: #11151B;
 }
 
 :root {

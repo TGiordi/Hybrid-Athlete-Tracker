@@ -15,6 +15,15 @@ const ICO = {
 const keep = (id, on, text) => `<button type="button" class="keep" id="${id}" aria-pressed="${on}"><span class="box">${ICO.check}</span><span>${text}</span></button>`;
 const daysText = (days) => (days.length === 7 ? 'Todos los días' : days.length === 5 && [0, 1, 2, 3, 4].every((d) => days.includes(d)) ? 'De lunes a viernes' : days.sort().map((d) => DAY_SHORT[d]).join(', '));
 
+// Qué platos entran en cada aviso, para que se entienda qué llega en cada uno.
+const namesOf = (plan, test) => plan.dishes.filter((d) => d.prep && test(d.prep.when)).map((d) => d.name);
+const listText = (names, none) => (names.length ? `En tu plan: ${names.slice(0, 4).join(', ')}${names.length > 4 ? ` y ${names.length - 4} más` : ''}.` : none);
+const PREP_KINDS = [
+  { key: 'prep', label: 'Lo que se prepara la noche anterior', covers: (plan) => listText(namesOf(plan, (w) => w !== 'dia'), 'Ningún plato de tu plan se prepara la noche anterior.') },
+  { key: 'buy', label: 'Lo que hay que comprar para el día siguiente', covers: (plan) => listText(namesOf(plan, (w) => w === 'dia'), 'Ningún plato de tu plan necesita comprar algo el día anterior.') },
+  { key: 'tasks', label: 'Tareas del plan (por ejemplo, cocinar para la semana)', covers: (plan) => (plan.tasks.length ? `${plan.tasks.length} ${plan.tasks.length === 1 ? 'tarea' : 'tareas'} en tu plan. Te avisa el día que toca.` : 'Tu plan no tiene tareas. Las agregás en Editar plan.') },
+];
+
 export async function renderAvisos(root, { user }) {
   root.innerHTML = '<p class="muted" aria-busy="true">Cargando…</p>';
   const native = isNative();
@@ -77,12 +86,20 @@ export async function renderAvisos(root, { user }) {
           <p class="muted small">${esc(times || 'Tus momentos del día no tienen horario. Ponéselos en Editar plan.')}</p>
           <span class="field-label" id="before-title">¿Cuándo?</span>
           <div class="chips" role="radiogroup" aria-labelledby="before-title">${[[0, 'A la hora'], [15, '15 min antes'], [30, '30 min antes'], [60, '1 hora antes']].map(([v, l]) => `<button type="button" class="chip" role="radio" data-before="${v}" aria-checked="${settings.meals.before === v}">${l}</button>`).join('')}</div>
-          <hr class="sep">
-          ${keep('prep-on', settings.prep.on, 'Avisarme lo que tengo que dejar listo para el día siguiente')}
-          <label class="field">Hora del aviso<input class="input" id="prep-time" type="time" value="${esc(settings.prep.time)}"></label>
-          <p class="muted small">Desde la notificación marcás la comida como comida o lo preparado como listo, sin abrir la app.</p>`
+          <p class="muted small">Desde la notificación marcás la comida como comida, sin abrir la app.</p>`
           : '<p class="muted">Cuando cargues tu plan en Comidas, acá podés activar los avisos de cada comida.</p>'}
       </section>
+      ${hasPlan ? `<section class="section card pad">
+        <h2 class="h2">Preparar y comprar</h2>
+        <p class="muted small">En cada plato del plan elegís si se prepara la noche anterior o si hay que comprar algo el día anterior (Editar plan, tocando el plato).</p>
+        ${PREP_KINDS.map((k) => `
+          <div class="prep-kind">
+            ${keep(`${k.key}-on`, settings[k.key].on, k.label)}
+            <div class="prep-kind-row"><label class="field">Hora<input class="input" id="${k.key}-time" type="time" value="${esc(settings[k.key].time)}" ${settings[k.key].on ? '' : 'disabled'}></label>
+            <p class="muted small">${esc(k.covers(plan))}</p></div>
+          </div>`).join('<hr class="sep">')}
+        <p class="muted small">Desde la notificación lo marcás como listo sin abrir la app. Si un día cambiás la comida, el aviso es el de la comida nueva.</p>
+      </section>` : ''}
       <section class="section card pad">
         <div class="row-between"><h2 class="h2">Peso</h2><a class="link-btn" href="#/peso">${settings.weight.on ? 'Cambiar' : 'Activar'}</a></div>
         <p class="muted small">${settings.weight.on ? `${esc(freqText(settings.weight))}. Tocá el aviso para anotarlo.` : 'No estás registrando tu peso.'}</p>
@@ -101,8 +118,10 @@ export async function renderAvisos(root, { user }) {
     const $ = (s) => root.querySelector(s);
     $('#meals-on')?.addEventListener('click', () => save({ ...settings, meals: { ...settings.meals, on: !settings.meals.on } }));
     root.querySelectorAll('[data-before]').forEach((b) => b.addEventListener('click', () => save({ ...settings, meals: { ...settings.meals, before: Number(b.dataset.before) } })));
-    $('#prep-on')?.addEventListener('click', () => save({ ...settings, prep: { ...settings.prep, on: !settings.prep.on } }));
-    $('#prep-time')?.addEventListener('change', (e) => { if (e.target.value) save({ ...settings, prep: { ...settings.prep, time: e.target.value } }); });
+    for (const { key } of PREP_KINDS) {
+      $(`#${key}-on`)?.addEventListener('click', () => save({ ...settings, [key]: { ...settings[key], on: !settings[key].on } }));
+      $(`#${key}-time`)?.addEventListener('change', (e) => { if (e.target.value) save({ ...settings, [key]: { ...settings[key], time: e.target.value } }); });
+    }
     root.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => editCustom(settings.custom.find((c) => c.id === b.dataset.edit))));
     root.querySelectorAll('[data-toggle]').forEach((b) => b.addEventListener('click', () => save({ ...settings, custom: settings.custom.map((c) => (c.id === b.dataset.toggle ? { ...c, on: !c.on } : c)) })));
     $('#rem-add').addEventListener('click', () => editCustom(null));

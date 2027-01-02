@@ -16,6 +16,8 @@ import { renderPlanComidas } from './views/plancomidas.js';
 import { renderCompras } from './views/compras.js';
 import { renderAvisos } from './views/avisos.js';
 import { renderPeso } from './views/peso.js';
+import { renderSalida } from './views/salida.js';
+import { renderCompartir } from './views/compartir.js';
 import { loadMealPlan, applyMealsTab } from './meals.js';
 import { offerOpenInApp, handleLink, takePendingRoute } from './applink.js';
 import { initReminders } from './reminders.js';
@@ -48,6 +50,8 @@ const ROUTES = {
   rutina: renderRutina,
   actividad: renderActividad,
   recorrido: renderRecorrido,
+  salida: renderSalida,
+  compartir: renderCompartir,
   historial: renderHistorial,
   progreso: renderProgreso,
   coach: renderCoach,
@@ -55,7 +59,8 @@ const ROUTES = {
   cronometro: renderCronometro
 };
 // Pestaña de la barra que queda marcada en cada ruta.
-const TAB_OF = { 'plan-comidas': 'comidas', compras: 'comidas', avisos: 'herramientas', peso: 'progreso', cronometro: 'herramientas', sesion: 'hoy', fin: 'hoy', rutina: 'hoy', recorrido: 'actividad', historial: 'actividad' };
+const TAB_OF = { 'plan-comidas': 'comidas', compras: 'comidas', avisos: 'herramientas', peso: 'progreso', cronometro: 'herramientas', sesion: 'hoy', fin: 'hoy', rutina: 'hoy', recorrido: 'actividad', historial: 'actividad', salida: 'actividad', compartir: 'actividad' };
+const TABS = ['hoy', 'comidas', 'actividad', 'progreso', 'coach'];
 
 let currentUser = null;
 let cleanup = null;   // lo que deja la pantalla anterior (intervalos, etc.)
@@ -74,6 +79,8 @@ async function render() {
   if (typeof cleanup === 'function') cleanup();
   cleanup = null;
   const tab = TAB_OF[route] || route;
+  // Herramientas vuelve a la última pestaña que se usó.
+  if (TABS.includes(route)) { try { sessionStorage.setItem('hat_tab', route); } catch { /* sin almacenamiento */ } }
   document.querySelectorAll('.tabbar a').forEach((a) => {
     if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');

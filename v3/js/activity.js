@@ -59,57 +59,77 @@ export async function startActivity({ userId, kind }) {
   if (existing) return existing;
   const a = { clientId: newId(), userId, kind, startedAt: Date.now(), points: [], pausedMs: 0, pausedAt: 0, title: '', routeId: null };
   await kvSet(KEY, a);
+  mem = a;
+  pend = [];
   return a;
 }
 
-const update = async (fn) => { const a = await getOpenActivity(); if (!a) return null; fn(a); await kvSet(KEY, a); return a; };
+const update = async (fn) => { const a = await getOpenActivity(); if (!a) return null; fn(a); await kvSet(KEY, a); mem = a; return a; };
 export const setActivityMeta = (meta) => update((a) => Object.assign(a, meta));
-export const pauseActivity = () => update((a) => { if (!a.pausedAt) a.pausedAt = Date.now(); });
+export const pauseActivity = async () => { await flushPoints(); return update((a) => { if (!a.pausedAt) a.pausedAt = Date.now(); }); };
 export const resumeActivity = () => update((a) => { if (a.pausedAt) { a.pausedMs += Date.now() - a.pausedAt; a.pausedAt = 0; } });
 
 export function elapsedMs(a, now = Date.now()) {
   return (a.pausedAt || now) - a.startedAt - a.pausedMs;
 }
 
-// Agrega un punto si es confiable. Devuelve true si se agregó.
+// ---------- Puntos del GPS del navegador ----------
+// Se juntan en memoria y se guardan de a tandas cada 5 segundos: guardar todo el recorrido en cada punto
+// se vuelve lento con recorridos largos. (En la app de Android los puntos los guarda el servicio nativo.)
+let mem = null;
+let pend = [];
+let flushTimer = null;
+export const pendingPoints = () => pend;
+
 export async function addPoint(pos) {
   const { latitude, longitude, accuracy } = pos.coords;
   if (accuracy > MAX_ACCURACY_M) return false;
-  let added = false;
-  await update((a) => {
-    if (a.pausedAt) return;
-    const p = [latitude, longitude, pos.timestamp || Date.now()];
-    const last = a.points[a.points.length - 1];
-    if (last) {
-      const d = haversine(last, p);
-      const dt = (p[2] - last[2]) / 1000;
-      if (d < MIN_STEP_M || (dt > 0 && d / dt > MAX_SPEED_MS)) return;
-    }
-    a.points.push(p);
-    added = true;
-  });
-  return added;
+  if (!mem) mem = await getOpenActivity();
+  if (!mem || mem.pausedAt) return false;
+  const p = [latitude, longitude, pos.timestamp || Date.now()];
+  const last = pend[pend.length - 1] || mem.points[mem.points.length - 1];
+  if (last) {
+    const d = haversine(last, p);
+    const dt = (p[2] - last[2]) / 1000;
+    if (d < MIN_STEP_M || (dt > 0 && d / dt > MAX_SPEED_MS)) return false;
+  }
+  pend.push(p);
+  if (!flushTimer) flushTimer = setTimeout(flushPoints, 5000);
+  return true;
 }
 
-export async function finishActivity({ endedAt = Date.now(), title = '', routeId = null, note = '' } = {}) {
+export async function flushPoints() {
+  clearTimeout(flushTimer);
+  flushTimer = null;
+  if (!pend.length) return;
+  const add = pend;
+  pend = [];
+  await update((a) => { a.points.push(...add); });
+}
+
+// points: todos los puntos del recorrido (los del servicio nativo incluidos); si no vienen, los guardados acá.
+export async function finishActivity({ endedAt = Date.now(), title = '', routeId = null, note = '', points = null } = {}) {
+  await flushPoints();
   const a = await getOpenActivity();
   if (!a) throw new Error('No hay un recorrido en curso.');
   if (a.pausedAt) { a.pausedMs += endedAt - a.pausedAt; a.pausedAt = 0; }
+  if (points) a.points = points;
   const { distanceM, movingSec } = measure(a.points);
   const row = {
     client_id: a.clientId, user_id: a.userId, kind: a.kind, source: 'gps',
     title: title || a.title || null, route_id: routeId || a.routeId || null,
     started_at: new Date(a.startedAt).toISOString(), ended_at: new Date(endedAt).toISOString(),
     duration_seconds: Math.max(0, Math.round((endedAt - a.startedAt - a.pausedMs) / 1000)),
-    moving_seconds: movingSec, distance_m: distanceM, track: simplify(a.points), note: note || null,
+    moving_seconds: movingSec, distance_m: distanceM, track: simplify(a.points, 8), note: note || null,
   };
   await enqueue({ kind: 'upsert', table: 'activities', rows: [row], onConflict: 'client_id', label: KINDS[a.kind].label });
   await kvDelete(KEY);
+  mem = null;
   await rememberLocal(a.userId, row);
   return row;
 }
 
-export const discardActivity = () => kvDelete(KEY);
+export const discardActivity = () => { pend = []; clearTimeout(flushTimer); flushTimer = null; mem = null; return kvDelete(KEY); };
 
 // ---------- Carga manual (deportes, partidos o un trayecto sin GPS) ----------
 export async function addManualActivity({ userId, kind, title, startedAt, durationMin, distanceKm = null, routeId = null, intensity = null, note = '' }) {

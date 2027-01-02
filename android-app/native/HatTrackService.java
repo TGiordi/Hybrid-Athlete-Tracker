@@ -123,7 +123,7 @@ public class HatTrackService extends Service implements LocationListener {
             return START_NOT_STICKY;
         }
         if ("PAUSE".equals(action)) sp.edit().putBoolean("paused", true).apply();
-        if ("RESUME".equals(action) || "START".equals(action)) sp.edit().putBoolean("paused", false).apply();
+        if ("RESUME".equals(action)) sp.edit().putBoolean("paused", false).apply();
         if ("START".equals(action)) sp.edit().putBoolean("active", true).apply();
 
         if (!goForeground()) {

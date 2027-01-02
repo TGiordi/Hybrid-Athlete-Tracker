@@ -1,5 +1,5 @@
 // Actividad: empezar un recorrido, anotar otros entrenamientos, trayectos y últimos registros.
-import { esc, toast } from '../ui.js';
+import { esc, toast, TOOLS_BTN } from '../ui.js';
 import {
   KINDS, SPORTS, INTENSITIES, loadActivities, loadRoutes, saveRoute, deleteRoute, addManualActivity, updateActivity, deleteActivity,
   getOpenActivity, startActivity, averages, fmtKm, fmtKmh, fmtPace, fmtHms, estimate,
@@ -24,12 +24,23 @@ export function activityTitle(r) {
   if (r.title) return r.title;
   return { bici: 'Bici', trote: 'Correr', caminata: 'Caminata', deporte: 'Entrenamiento' }[r.kind] || 'Actividad';
 }
-const EDIT_ICO = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"></path></svg>';
-// Fila de un entrenamiento con su botón para editarlo (se usa en Hoy, Actividad e Historial).
+// Fila de un entrenamiento: tocándola se abre el detalle (mapa, números, editar y compartir).
+// Se usa en Hoy, Actividad e Historial.
 export function activityRow(r, { when = true } = {}) {
-  return `<li class="act-row">${ICON[r.kind] || ''}<div class="grow"><span class="ex-name">${esc(activityTitle(r))}</span><span class="ex-meta">${when ? whenText(r.started_at) : esc(activityDetail(r))}${when && r.note ? ` · ${esc(r.note)}` : ''}</span></div>
-    ${when ? `<div class="act-num"><strong>${r.kind === 'deporte' || !Number(r.distance_m) ? fmtHms(r.duration_seconds) : fmtKm(r.distance_m)}</strong><span class="ex-meta">${esc(activityDetail(r))}</span></div>` : ''}
-    <button type="button" class="icon-btn sm" data-actedit="${esc(r.client_id)}" aria-label="Editar ${esc(activityTitle(r))}">${EDIT_ICO}</button></li>`;
+  const big = r.kind === 'deporte' || !Number(r.distance_m) ? fmtHms(r.duration_seconds) : fmtKm(r.distance_m);
+  const small = r.kind === 'deporte' || !Number(r.distance_m) ? (r.intensity || '') : activityRate(r);
+  const meta = when ? [whenText(r.started_at), r.kind !== 'deporte' && Number(r.distance_m) ? fmtHms(r.moving_seconds || r.duration_seconds) : ''].filter(Boolean).join(' · ') : activityDetail(r);
+  return `<li><a class="act-row" href="#/salida?id=${encodeURIComponent(r.client_id)}" data-act="${esc(r.client_id)}">
+    <span class="act-ico">${ICON[r.kind] || ''}</span>
+    <span class="grow"><span class="ex-name">${esc(activityTitle(r))}</span><span class="ex-meta">${esc(meta)}${r.note ? ` · ${esc(r.note)}` : ''}</span></span>
+    <span class="act-num"><strong>${big}</strong>${small ? `<span class="ex-meta">${esc(small)}</span>` : ''}</span></a></li>`;
+}
+
+function activityRate(r) {
+  const t = r.moving_seconds || r.duration_seconds;
+  const m = Number(r.distance_m) || 0;
+  if (!m || !t) return '';
+  return r.kind === 'bici' ? fmtKmh((m / 1000) / (t / 3600)) : fmtPace(t / (m / 1000));
 }
 
 // Separa "Partido de voley: Copa, fecha 2" en el deporte y el nombre que le puso la persona.
@@ -83,15 +94,14 @@ export async function renderActividad(root, { user }) {
 
     root.innerHTML = `
       <section>
-        <h1 class="h1">Actividad</h1>
-        <p class="muted">Recorridos con el GPS del celular y otros entrenamientos.</p>
+        <header class="view-header"><h1 class="h1 grow">Actividad</h1>${TOOLS_BTN}</header>
         ${open ? `<div class="card pad open-rec"><div class="grow"><strong>${esc(KINDS[open.kind]?.label || 'Recorrido')} en curso</strong><span class="muted small">${open.pausedAt ? 'En pausa' : 'Grabando'}</span></div>
           <a class="btn btn-primary" href="#/recorrido">Volver al recorrido</a></div>` : ''}
         <div class="start-grid" ${open ? 'hidden' : ''}>
           <button type="button" class="start-btn" data-start="bici">${ICON.bici}<span>Salir en bici</span></button>
           <button type="button" class="start-btn" data-start="trote">${ICON.trote}<span>Salir a correr</span></button>
           <button type="button" class="start-btn" data-start="caminata">${ICON.caminata}<span>Salir a caminar</span></button>
-          <button type="button" class="start-btn alt" id="manual">${ICON.deporte}<span>Anotar un partido u otro entrenamiento</span></button>
+          <button type="button" class="start-btn alt" id="manual">${ICON.deporte}<span>Anotar otro entrenamiento</span></button>
         </div>
       </section>
       <section class="section">
@@ -102,15 +112,15 @@ export async function renderActividad(root, { user }) {
         <div class="stats3">${stats.map(([v, l]) => `<div><strong>${esc(String(v))}</strong><span>${l}</span></div>`).join('')}</div>
       </section>
       <section class="section">
+        <h2 class="h2">Últimos registros</h2>
+        <ul class="acts">${recent || '<li class="muted small">Todavía no registraste nada.</li>'}</ul>
+        <a class="btn btn-ghost" href="#/historial">Ver el historial completo</a>
+      </section>
+      <section class="section">
         <h2 class="h2">Mis trayectos</h2>
         <p class="muted small">Tiempos estimados con tu velocidad en bici (${fmtKmh(avg.bici?.kmh || 18)}) y tu ritmo corriendo (${fmtPace(avg.trote?.paceSecKm || 360)}).${avg.bici ? '' : ' Hasta que registres recorridos se usan valores típicos.'}</p>
         <ul class="routes">${routeRows || '<li class="muted small">Guardá los recorridos que hacés seguido, por ejemplo Casa → Trabajo.</li>'}</ul>
         <button type="button" class="btn btn-outline" id="route-add">Agregar trayecto</button>
-      </section>
-      <section class="section">
-        <h2 class="h2">Últimos registros</h2>
-        <ul class="acts">${recent || '<li class="muted small">Todavía no registraste nada.</li>'}</ul>
-        <a class="btn btn-ghost" href="#/historial">Ver el historial completo</a>
       </section>`;
     bind();
   }
@@ -118,10 +128,6 @@ export async function renderActividad(root, { user }) {
   function bind() {
     root.querySelectorAll('[data-start]').forEach((b) => b.addEventListener('click', () => chooseStart(b.dataset.start)));
     root.querySelector('#manual').addEventListener('click', () => openManual(user, routes, (row) => { list.unshift(row); draw(); }));
-    root.querySelectorAll('[data-actedit]').forEach((b) => b.addEventListener('click', () => {
-      const r = list.find((x) => x.client_id === b.dataset.actedit);
-      if (r) editActivity(user, routes, r, () => { list.sort((x, y) => y.started_at.localeCompare(x.started_at)); draw(); }, (gone) => { list.splice(list.indexOf(gone), 1); draw(); });
-    }));
     root.querySelectorAll('[data-filter]').forEach((b) => b.addEventListener('click', () => { filter = b.dataset.filter; draw(); }));
     root.querySelector('#route-add').addEventListener('click', async () => {
       const r = await saveRoute(user.id, { name: 'Nuevo trayecto', km: 5, kind: 'bici' });

@@ -40,6 +40,8 @@ export function flash(message) {
 }
 
 // Flecha ">" de las filas de lista.
+// Botón de Herramientas (arriba a la derecha en cada pestaña): ajustes, cronómetro, reporte, avisos y más.
+export const TOOLS_BTN = '<a class="icon-btn round tools-btn" href="#/herramientas" aria-label="Herramientas y ajustes"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"></rect><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"></rect><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"></rect><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"></rect></svg></a>';
 export const CHEV = '<svg class="ico chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"></path></svg>';
 
 // Traduce los errores más comunes de Supabase Auth a mensajes claros.

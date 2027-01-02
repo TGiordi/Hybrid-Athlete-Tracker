@@ -1,9 +1,9 @@
 // Historial de recorridos y otros entrenamientos, por mes, con edición.
 import { selectButton, pickOption } from './picker.js';
 import { esc, toast } from '../ui.js';
-import { loadActivities, loadRoutes, fmtKm, fmtHms } from '../activity.js';
+import { loadActivities, fmtKm, fmtHms } from '../activity.js';
 import { MONTHS } from '../data.js';
-import { activityRow, editActivity } from './actividad.js';
+import { activityRow } from './actividad.js';
 
 const BACK = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg>';
 const FILTERS = [['todo', 'Todo'], ['bici', 'Bici'], ['trote', 'Correr'], ['caminata', 'Caminata'], ['deporte', 'Deportes']];
@@ -50,11 +50,6 @@ export async function renderHistorial(root, { user }) {
       const v = await pickOption({ title: 'Período', options: PERIODS.map(([k, l]) => ({ value: k, label: l })), value: period });
       if (v != null && v !== period) { period = v; draw(); }
     });
-    root.querySelectorAll('[data-actedit]').forEach((b) => b.addEventListener('click', async () => {
-      const r = list.find((x) => x.client_id === b.dataset.actedit);
-      if (!r) return;
-      editActivity(user, await loadRoutes(user.id), r, () => { list.sort((x, y) => y.started_at.localeCompare(x.started_at)); draw(); }, (gone) => { list.splice(list.indexOf(gone), 1); draw(); });
-    }));
   }
 
   draw();
